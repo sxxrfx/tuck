@@ -15,8 +15,15 @@ A macOS menu bar app that saves up to 20 pieces of text, such as prompts and lin
 Needs macOS 26 or later. The app is built for Apple silicon and Intel. It has only been run on macOS 27.3 on Apple silicon.
 
 1. Unzip it and move Tuck to Applications.
-2. Open it. macOS blocks it the first time, because it is not notarized by Apple.
-3. Go to System Settings > Privacy & Security, scroll down and click Open Anyway.
+2. Run this in Terminal, then open Tuck:
+
+   ```sh
+   sudo xattr -dr com.apple.quarantine /Applications/Tuck.app
+   ```
+
+macOS blocks Tuck otherwise, because it is not notarized by Apple. The command removes the mark macOS puts on downloaded apps, from Tuck only. It skips Apple's check of the app, so use it only on a copy from this page.
+
+To do it without Terminal, open Tuck once, then go to System Settings > Privacy & Security, scroll down and click Open Anyway.
 
 Tuck has no Dock icon. Look for the pocket in the menu bar.
 
