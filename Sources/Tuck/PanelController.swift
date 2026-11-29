@@ -18,6 +18,15 @@ private final class GlassPanel: NSPanel {
     }
 }
 
+/// The clear area around the glass. Clicking it counts as clicking outside.
+private final class MarginView: NSView {
+    var onClick: () -> Void = {}
+
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onClick() }
+}
+
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
     var onCopy: () -> Void = {}
@@ -26,7 +35,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let pasteboard: NSPasteboard
     private let button: NSStatusBarButton
     private let panel: GlassPanel
+    private let glass = NSGlassEffectView()
     private let view = PanelView()
+    /// Room for the glass's shadow, which the window would otherwise clip to a square.
+    /// The top only has the gap below the menu bar, so it never covers the icon.
+    private static let margin: CGFloat = 40
+    private static let topMargin: CGFloat = 6
     private var monitor: Any?
     private var pendingClose: DispatchWorkItem?
     /// Where the panel hangs from, fixed while it is open so it can't follow a shifting menu bar.
@@ -55,10 +69,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.onKeyEquivalent = { [weak self] in self?.handleKeyEquivalent($0) ?? false }
         panel.onKeyDown = { [weak self] in self?.handleKeyDown($0) ?? false }
 
-        let glass = NSGlassEffectView()
         glass.cornerRadius = 22
         glass.contentView = view
-        panel.contentView = glass
+        let outside = MarginView()
+        outside.onClick = { [weak self] in self?.close() }
+        outside.addSubview(glass)
+        panel.contentView = outside
 
         view.newButton.target = self
         view.newButton.action = #selector(newPressed)
@@ -122,15 +138,18 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func refresh() {
         view.update(entries: store.entries, isFull: store.isFull, saveError: store.saveError)
         // Only grows while open: shrinking as you delete would pull the edge around.
-        let wanted = panel.isVisible ? max(view.fittingHeight, panel.frame.height) : view.fittingHeight
+        let wanted = panel.isVisible ? max(view.fittingHeight, glass.frame.height) : view.fittingHeight
         let height = min(wanted, anchor.y - floor)
         let frame = NSRect(
-            x: anchor.x, y: anchor.y - height, width: Metrics.width, height: height)
+            x: anchor.x - Self.margin, y: anchor.y - height - Self.margin,
+            width: Metrics.width + Self.margin * 2, height: height + Self.margin + Self.topMargin)
         // Lay out before drawing, so no frame shows the new size with the old contents.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             context.allowsImplicitAnimation = false
             if panel.frame != frame { panel.setFrame(frame, display: false) }
+            glass.frame = NSRect(
+                x: Self.margin, y: Self.topMargin, width: Metrics.width, height: height)
             panel.contentView?.layoutSubtreeIfNeeded()
             view.layoutSubtreeIfNeeded()
         }
@@ -143,7 +162,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         let x = window.frame.midX - Metrics.width / 2
         anchor = NSPoint(
             x: min(max(x, area.minX), area.maxX - Metrics.width).rounded(),
-            y: min(window.frame.minY - 4, area.maxY).rounded())
+            y: min(window.frame.minY - Self.topMargin, area.maxY).rounded())
         floor = area.minY
     }
 

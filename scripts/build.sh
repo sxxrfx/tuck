@@ -1,13 +1,18 @@
 #!/bin/zsh
-# Builds build/Tuck.app. With --install, also copies it to /Applications and opens it.
+# Builds build/Tuck.app.
+#   --install  also copies it to /Applications and opens it
+#   --zip      builds for Apple silicon and Intel and makes build/Tuck.zip for a release
 set -e
 cd "${0:A:h}/.."
-swift build -c release --product Tuck
-bin="$(swift build -c release --show-bin-path)/Tuck"
+arch=()
+[[ $1 == --zip ]] && arch=(--arch arm64 --arch x86_64)
+swift build -c release --product Tuck $arch
+bin="$(swift build -c release $arch --show-bin-path)/Tuck"
 app=build/Tuck.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Tuck"
+cp LICENSE "$app/Contents/Resources/LICENSE"
 cp assets/Tuck.icns "$app/Contents/Resources/Tuck.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -32,4 +37,8 @@ if [[ $1 == --install ]]; then
     rm -rf /Applications/Tuck.app
     cp -R "$app" /Applications/Tuck.app
     open /Applications/Tuck.app
+fi
+if [[ $1 == --zip ]]; then
+    rm -f build/Tuck.zip
+    ditto -c -k --keepParent "$app" build/Tuck.zip
 fi
