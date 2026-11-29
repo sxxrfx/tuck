@@ -40,5 +40,5 @@ if [[ $1 == --install ]]; then
 fi
 if [[ $1 == --zip ]]; then
     rm -f build/Tuck.zip
-    ditto -c -k --keepParent "$app" build/Tuck.zip
+    ditto -c -k --norsrc --noextattr --keepParent "$app" build/Tuck.zip
 fi
