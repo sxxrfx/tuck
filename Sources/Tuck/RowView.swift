@@ -56,13 +56,22 @@ final class RowView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        let color = isSelected ? NSColor.labelColor.withAlphaComponent(0.1) : .clear
-        layer?.backgroundColor = color.cgColor
+        layer?.backgroundColor = (isSelected ? Tint.selection : .clear).cgColor
+        layer?.borderColor = (isSelected ? Tint.selectionBorder : .clear).cgColor
+        layer?.borderWidth = 1
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-    override func mouseDown(with event: NSEvent) { onPress() }
+    override func mouseDown(with event: NSEvent) {
+        // The next row moves under the pointer, so a double-click would delete two entries.
+        if isDeleting && event.clickCount == 2 { return }
+        onPress()
+    }
+
+    /// The row speaks for its label and mark.
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func isAccessibilityFocused() -> Bool { isSelected }
     override func accessibilityPerformPress() -> Bool {
         onPress()
         return true

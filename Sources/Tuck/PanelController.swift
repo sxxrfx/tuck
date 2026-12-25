@@ -95,6 +95,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func open() {
         pendingClose?.cancel()
+        store.retryFailedSave()
         view.list.select(nil)
         place()
         refresh()
@@ -136,7 +137,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
-        view.update(entries: store.entries, isFull: store.isFull, saveError: store.saveError)
+        view.update(store)
         // Only grows while open: shrinking as you delete would pull the edge around.
         let wanted = panel.isVisible ? max(view.fittingHeight, glass.frame.height) : view.fittingHeight
         let height = min(wanted, anchor.y - floor)
@@ -171,6 +172,19 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func press(_ row: RowView) {
         if view.list.isDeleting {
             delete(row)
+            view.list.selectUnderPointer()
+        } else {
+            copy(row)
+        }
+    }
+
+    /// Stays at the same place in the list, whatever the pointer is over.
+    private func pressSelected(delete isDeleting: Bool) {
+        guard !view.isEditing, let index = view.list.selected else { return }
+        let row = view.list.rows[index]
+        if isDeleting {
+            delete(row)
+            view.list.showSelection()
         } else {
             copy(row)
         }
@@ -183,6 +197,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             return
         }
         row.isCopied = true
+        announce("Copied")
         onCopy()
         let closing = DispatchWorkItem { [weak self] in self?.close() }
         pendingClose?.cancel()
@@ -194,7 +209,16 @@ final class PanelController: NSObject, NSWindowDelegate {
         store.delete(row.entry.id)
         if store.entries.isEmpty { view.list.isDeleting = false }
         refresh()
-        view.list.selectUnderPointer()
+        announce(store.saveError == nil ? "Deleted" : "Couldn't save")
+    }
+
+    /// Has VoiceOver say what the panel only shows.
+    private func announce(_ text: String) {
+        NSAccessibility.post(
+            element: NSApplication.shared, notification: .announcementRequested,
+            userInfo: [
+                .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
     }
 
     @objc private func newPressed() {
@@ -204,9 +228,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         guard !store.isFull else {
             NSSound.beep()
+            announce("Full. Delete one to add another.")
             return
         }
         view.list.isDeleting = false
+        view.list.select(nil)
         view.isEditing = true
         refresh()
         panel.makeFirstResponder(view.editor.textView)
@@ -220,10 +246,10 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func save(_ text: String) {
         switch store.add(text) {
-        case .added, .movedToTop: endEditing()
-        case .empty: endEditing()
+        case .added, .movedToTop, .empty: endEditing()
         case .full: NSSound.beep()
         }
+        if store.saveError != nil { announce("Couldn't save") }
     }
 
     private func endEditing() {
@@ -240,7 +266,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard flags == .command || flags == [.command, .shift] else { return false }
         let isTyping = panel.firstResponder === view.editor.textView
-        let key = event.charactersIgnoringModifiers?.lowercased()
+        var key = event.charactersIgnoringModifiers?.lowercased()
+        // Layouts such as Russian or Hebrew only have these letters while Command is down.
+        if key?.allSatisfy(\.isASCII) == false {
+            key = event.characters(byApplyingModifiers: .command)?.lowercased()
+        }
         if flags == [.command, .shift] {
             guard key == "z", isTyping else { return false }
             return NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
@@ -249,12 +279,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         case "n": newPressed()
         case "w": close()
         case "z" where !isTyping:
+            if !store.canUndoDelete { NSSound.beep() }
             store.undoDelete()
             refresh()
         case "z": return NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
         // Plain Backspace is too easy to hit by accident to delete an entry.
         case "\u{7F}" where !isTyping && !event.isARepeat:
-            if let index = view.list.selected { delete(view.list.rows[index]) }
+            pressSelected(delete: true)
         case "x" where isTyping: view.editor.textView.cut(nil)
         case "c" where isTyping: view.editor.textView.copy(nil)
         case "v" where isTyping: view.editor.textView.pasteAsPlainText(nil)
@@ -267,11 +298,10 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         let list = view.list
-        let row = list.selected.map { list.rows[$0] }
         switch event.specialKey {
         case .downArrow: list.moveSelection(by: 1)
         case .upArrow: list.moveSelection(by: -1)
-        case .carriageReturn, .enter: if let row { press(row) }
+        case .carriageReturn, .enter: pressSelected(delete: list.isDeleting)
         default:
             guard event.keyCode == 53 else { return false }  // Escape
             if list.isDeleting { deletePressed() } else { close() }

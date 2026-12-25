@@ -9,7 +9,7 @@ final class EditorView: NSView, NSTextViewDelegate {
     let textView: NSTextView
     private let scroll = NSTextView.scrollablePlainDocumentContentTextView()
     private let placeholder = NSTextField(labelWithString: "Paste or type…")
-    private let hint = NSTextField(labelWithString: "↩ Save   ⇧↩ New line")
+    private let hint = NSTextField(labelWithString: "↩ Save   ⇧↩ New line   esc Cancel")
 
     override init(frame: NSRect) {
         textView = scroll.documentView as! NSTextView
@@ -35,12 +35,13 @@ final class EditorView: NSView, NSTextViewDelegate {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
+        textView.smartInsertDeleteEnabled = false
         textView.setAccessibilityLabel("New entry")
 
         placeholder.font = textView.font
-        placeholder.textColor = .tertiaryLabelColor
-        hint.font = .systemFont(ofSize: 10)
-        hint.textColor = .tertiaryLabelColor
+        placeholder.textColor = Tint.quiet
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = Tint.quiet
         addSubview(scroll)
         addSubview(placeholder)
         addSubview(hint)
@@ -71,7 +72,9 @@ final class EditorView: NSView, NSTextViewDelegate {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
+        layer?.backgroundColor = Tint.field.cgColor
+        layer?.borderColor = Tint.fieldBorder.cgColor
+        layer?.borderWidth = 1
     }
 
     func textDidChange(_ notification: Notification) {

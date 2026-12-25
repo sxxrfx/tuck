@@ -12,13 +12,13 @@ final class PanelView: NSView {
     var isEditing = false
 
     private let count = NSTextField(labelWithString: "")
-    private let empty = NSTextField(labelWithString: "Nothing here yet. Press + to add text.")
+    private let empty = NSTextField(labelWithString: "")
     private let scroll = NSScrollView()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        empty.textColor = .secondaryLabelColor
+        empty.textColor = Tint.quiet
         empty.alignment = .center
         scroll.drawsBackground = false
         scroll.scrollerStyle = .overlay
@@ -41,11 +41,20 @@ final class PanelView: NSView {
         return button
     }
 
-    func update(entries: [Entry], isFull: Bool, saveError: (any Error)?) {
+    func update(_ store: Store) {
+        let entries = store.entries, isFull = store.isFull, saveError = store.saveError
         list.show(entries)
-        count.stringValue = saveError == nil ? "\(entries.count)/\(Store.limit)" : "Couldn't save"
-        count.textColor = saveError == nil ? .secondaryLabelColor : .systemRed
+        let total = "\(entries.count)/\(Store.limit)"
+        count.stringValue = saveError != nil ? "Couldn't save" : isFull ? "\(total) · Full" : total
+        count.textColor = saveError == nil ? Tint.quiet : Tint.problem
         count.toolTip = saveError?.localizedDescription
+        count.setAccessibilityLabel(
+            saveError == nil ? "\(entries.count) of \(Store.limit) entries" : "Couldn't save")
+
+        empty.stringValue = store.loadError == nil
+            ? "Nothing here yet. Press + to add text."
+            : "Couldn't read your saved entries.\nThe file is still in Tuck's folder."
+        empty.toolTip = store.loadError?.localizedDescription
 
         newButton.image = isEditing ? Glyph.done : Glyph.new
         newButton.isEnabled = !isFull || isEditing
@@ -69,7 +78,14 @@ final class PanelView: NSView {
     var fittingHeight: CGFloat { Metrics.header + max(list.contentHeight, Metrics.minBody) }
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    /// Not while writing: a click beside the editor would take the keyboard away from it.
+    override var acceptsFirstResponder: Bool { !isEditing }
+    override var accessibilityFocusedUIElement: Any? {
+        let row = MainActor.assumeIsolated {
+            isEditing ? nil : list.selected.map { list.rows[$0] }
+        }
+        return row ?? super.accessibilityFocusedUIElement
+    }
 
     override func layout() {
         super.layout()

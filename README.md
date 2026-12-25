@@ -73,7 +73,7 @@ While writing an entry:
 
 ## Features
 
-- Holds 20 entries. At 20, + turns off until you delete one.
+- Holds 20 entries. At 20 it says Full, and + turns off until you delete one.
 - Saving text that is already there moves it to the top.
 - Spaces and blank lines at the start and end of an entry are removed.
 - Long entries show on one line. Hover over one to see more of it.
@@ -89,6 +89,8 @@ While writing an entry:
 ## Data
 
 Entries are saved in `~/Library/Application Support/Tuck/entries.json`, which only your macOS account can read. The file is not encrypted, so don't save passwords in it. Tuck makes no network connections.
+
+If Tuck can't read the file, it says so and leaves it alone. When you add a new entry, it renames the old file to `entries-unreadable-….json` in the same folder instead of replacing it.
 
 ## Uninstall
 

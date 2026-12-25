@@ -46,7 +46,14 @@ final class ListView: NSView {
         let start = step > 0 ? -1 : rows.count
         let index = min(max((selected ?? start) + step, 0), rows.count - 1)
         select(index)
-        scrollToVisible(rows[index].frame)
+        showSelection()
+    }
+
+    /// Scrolls to the selected row and tells VoiceOver to read it.
+    func showSelection() {
+        guard let selected else { return }
+        scrollToVisible(rows[selected].frame)
+        NSAccessibility.post(element: rows[selected], notification: .focusedUIElementChanged)
     }
 
     /// Selects whatever row is under the pointer, for when rows move beneath it.

@@ -71,11 +71,32 @@ struct StoreTests {
         try Data("not json".utf8).write(to: directory.appending(path: "entries.json"))
         let store = Store(directory: directory)
         #expect(store.entries.isEmpty)
+        #expect(store.loadError != nil)
         store.add("fresh")
+        #expect(Store(directory: directory).entries.map(\.text) == ["fresh"])
         let kept = try FileManager.default.contentsOfDirectory(atPath: directory.path)
             .filter { $0.hasPrefix("entries-unreadable") }
         #expect(kept.count == 1)
         #expect(try String(contentsOf: directory.appending(path: kept[0]), encoding: .utf8) == "not json")
+    }
+
+    @Test func fileThatCannotBeReadForNowStaysInPlace() throws {
+        Store(directory: directory).add("keep me")
+        let path = directory.appending(path: "entries.json").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        #expect(Store(directory: directory).entries.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        #expect(Store(directory: directory).entries.map(\.text) == ["keep me"])
+    }
+
+    @Test func repeatedIDsInTheFileBecomeUnique() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID()
+        try JSONEncoder().encode([Entry(id: id, text: "a"), Entry(id: id, text: "b")])
+            .write(to: directory.appending(path: "entries.json"))
+        let store = Store(directory: directory)
+        #expect(store.entries.map(\.text) == ["a", "b"])
+        #expect(Set(store.entries.map(\.id)).count == 2)
     }
 
     @Test func fileIsPrivateToTheUser() throws {
@@ -91,6 +112,17 @@ struct StoreTests {
         let store = Store(directory: directory)
         store.add("x")
         #expect(store.saveError != nil)
+
+        try FileManager.default.removeItem(at: directory)
+        store.retryFailedSave()
+        #expect(store.saveError == nil)
+        #expect(Store(directory: directory).entries.map(\.text) == ["x"])
+    }
+
+    @Test func firstRunIsNotAnError() {
+        let store = Store(directory: directory)
+        #expect(store.loadError == nil)
+        #expect(store.saveError == nil)
     }
 }
 

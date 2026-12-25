@@ -5,6 +5,7 @@ import TuckCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private var store: Store!
     private var panel: PanelController!
     private var restoreIcon: DispatchWorkItem?
 
@@ -23,10 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Acting on mouse down instead of mouse up makes opening feel immediate.
         button.sendAction(on: [.leftMouseDown, .rightMouseDown])
 
-        panel = PanelController(
-            store: Store(directory: directory), pasteboard: pasteboard, button: button)
+        store = Store(directory: directory)
+        panel = PanelController(store: store, pasteboard: pasteboard, button: button)
         panel.onCopy = { [weak self] in self?.flashCopied() }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { store.retryFailedSave() }
 
     @objc private func statusClicked() {
         let event = NSApp.currentEvent

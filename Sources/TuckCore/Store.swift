@@ -11,6 +11,10 @@ public final class Store {
 
     public private(set) var entries: [Entry] = []
     public private(set) var saveError: (any Error)?
+    /// Set when the file was there but couldn't be read.
+    public private(set) var loadError: (any Error)?
+    /// The file stays where it is until the first save, in case it can be read next time.
+    private var hasUnreadFile = false
     private var deleted: [(entry: Entry, index: Int)] = []
     private let file: URL
 
@@ -52,16 +56,35 @@ public final class Store {
         save()
     }
 
+    /// Tries again after a failed save, so a passing problem doesn't cost anything.
+    public func retryFailedSave() {
+        if saveError != nil { save() }
+    }
+
     private func load() {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
-            entries = try JSONDecoder().decode([Entry].self, from: Data(contentsOf: file))
+            var seen: Set<Entry.ID> = []
+            entries = try JSONDecoder().decode([Entry].self, from: Data(contentsOf: file)).map {
+                // An edited file can repeat an ID, and the list needs them to be unique.
+                seen.insert($0.id).inserted ? $0 : Entry(text: $0.text)
+            }
+        } catch CocoaError.fileReadNoSuchFile {
+            return
         } catch {
-            // Keep a file we can't read: the next save would replace it.
+            loadError = error
+            hasUnreadFile = true
+        }
+    }
+
+    /// Keeps a file we couldn't read, which saving would otherwise replace.
+    private func setUnreadFileAside() throws {
+        guard hasUnreadFile else { return }
+        if FileManager.default.fileExists(atPath: file.path) {
             let name = "entries-unreadable-\(UUID().uuidString).json"
-            try? FileManager.default.moveItem(
+            try FileManager.default.moveItem(
                 at: file, to: file.deletingLastPathComponent().appending(path: name))
         }
+        hasUnreadFile = false
     }
 
     private func save() {
@@ -69,6 +92,7 @@ public final class Store {
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
+            try setUnreadFileAside()
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
             try encoder.encode(entries).write(to: file, options: .atomic)
