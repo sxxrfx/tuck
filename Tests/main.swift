@@ -82,48 +82,31 @@ do {
     check("undo doesn't touch a text it doesn't know", code { _ = try s.undo() } == "changed" && (try! s.read(key("W"))) == "by hand")
 }
 
-// Undo and redo after Tuck was ended in the middle of a change
+// Undo and redo after Tuck was ended while the keys changed. steps.py does the same to the real program.
 do {
     let q = key("Q"), w = key("W"), g = key("G")
-    func ended(_ body: (Store, String) throws -> Void) rethrows -> Store {
-        let s = fresh()
-        try body(s, s.home + "/undo/")
+    func ended(_ number: Int, _ was: String, _ body: (Store) throws -> Void) rethrows -> Store {
+        let s = fresh(), record = s.home + "/undo/00000000\(number)"
+        try body(s)
+        check("there is such a record", rename(record + was, record + ".now") == 0)
         return s
     }
-    let kept = area + "/kept"
-    var s = try ended { s, records in
-        try s.put("one", on: q, over: nil); _ = try s.undo()
-        try Files.write(Files.read(records + "000000001.undone")!, to: kept)
-        try s.put("two", on: w, over: nil)
-        rename(kept, records + "000000001.undone") // As if it was ended before this one was cleared away.
-    }
-    check("redo makes nothing that a later change replaced", try s.redone() == nil && s.read(q) == nil)
+    var s = try ended(2, ".done") { s in try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil); unlink(s.path(w)) }
+    try s.put("three", on: g, over: nil); _ = try s.undo()
+    check("redo skips a change that was never made", try s.undo(redo: true)?.keys == ["G"] && s.read(w) == nil && s.read(g) == "three")
 
-    s = try ended { s, records in
-        try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil)
-        unlink(s.path(w)) // As if it was ended between the record and the change.
-        try s.put("three", on: g, over: nil)
-    }
-    _ = try s.undo()
-    check("redo skips a change that was never made", try s.redone() == ["G"] && s.read(w) == nil && s.read(g) == "three")
-
-    s = try ended { s, records in
-        try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil); _ = try s.undo()
-        rename(records + "000000002.undone", records + "000000002.done") // As if it was ended before the mark.
-        try s.put("three", on: g, over: nil)
-    }
-    _ = try s.undo()
+    s = try ended(2, ".undone") { s in try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil); _ = try s.undo() }
+    try s.put("three", on: g, over: nil); _ = try s.undo()
     check("undo skips one that was taken back", try s.undo()?.keys == ["Q"])
 
-    s = try ended { s, records in
-        try s.put("one", on: q, over: nil); try s.remove(q, seen: "one"); _ = try s.undo(); _ = try s.undo(redo: true)
-        rename(records + "000000002.done", records + "000000002.undone")
-        try s.put("three", on: g, over: nil)
-    }
-    _ = try s.undo(); _ = try s.undo()
-    check("a deleted text comes back although its record had the wrong mark", try s.read(q) == "one")
+    s = try ended(2, ".done") { s in try s.put("one", on: q, over: nil); try s.remove(q, seen: "one"); _ = try s.undo(); _ = try s.undo(redo: true) }
+    try s.put("three", on: g, over: nil); _ = try s.undo(); _ = try s.undo()
+    check("a deleted text comes back", try s.read(q) == "one")
+
+    s = try ended(1, ".undone") { s in try s.put("one", on: q, over: nil); try s.move(q, to: w, seen: "one", there: nil); _ = try s.undo(); _ = try s.undo() }
+    check("nothing is left to take back", try s.undo() == nil && s.read(q) == nil && s.read(w) == nil)
+    check("and redo makes both again, in their order", try s.undo(redo: true)?.keys == ["Q"] && s.undo(redo: true)?.keys == ["Q", "W"] && s.read(w) == "one")
 }
-extension Store { func redone() throws -> [String]? { try undo(redo: true)?.keys } }
 
 do {
     let s = fresh()

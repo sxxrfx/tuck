@@ -2,7 +2,7 @@
 """Ends, pauses and starves the real program at every step of every change, and checks what is left.
 
   steps.py [--app PATH] [--out FILE]     the build
-  steps.py --broken                      two copies with a guard taken out, which must fail
+  steps.py --broken                      three copies with a guard taken out, which must fail
 
 After each try a fresh Tuck must show the texts from before the change or from after it, whole and on their keys. Undo
 must bring back the ones from before, and the same change must still work.
@@ -72,11 +72,12 @@ class Bench:
             self.wrong.append(what)
 
     def each(self, work, tries):
-        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        with concurrent.futures.ThreadPoolExecutor(10) as pool:
             list(pool.map(lambda t: work(*t), tries))
 
 
-def one_copy(b, like, before, name, change, now, undone):
+def one_copy(b, like, before, name, change, now, undone, line):
+    """`line` is what the keys held from the first change to the last, also when `change` is an undo."""
     steps = b.steps(like, change)
 
     def attempt(at, how):
@@ -88,6 +89,14 @@ def one_copy(b, like, before, name, change, now, undone):
             b.expect(found == (now if said["ok"] else before), f"{where}: it said {said}, but the keys hold {short(found)}")
         else:
             b.expect(said.get("error") == "died", f"{where}: it wasn't ended")
+        there = b.folder(home)
+        walked = []
+        for word in ("undo", "redo"):
+            while b.run(there, word)["ok"] and len(walked) < 20:
+                walked.append(b.keys(there))
+        # A change that was ended before it happened, and one that was made and not marked, must not make a mix of their neighbours.
+        b.expect(all(k in line for k in walked) and walked[-1] in line[-2:] and {} in walked, f"{where}: undo and redo went through {[short(k) for k in walked]}")
+        shutil.rmtree(there, ignore_errors=True)
         if found == before:
             again = b.run(home, *change)
             b.expect(again["ok"] and b.keys(home) == now, f"{where}: a second try gave {again} and {short(b.keys(home))}")
@@ -157,13 +166,14 @@ def check(exe):
         before = {"Q": A, "W": B.strip(), "Z": EARLIER}
         assert b.keys(like) == before, b.keys(like)
         counts = {"the old texts": len(arriving(b))}
+        start = [{}, {"Q": A}, {"Q": A, "W": B.strip()}, before]
         for name, change in CHANGES.items():
-            counts[name] = len(one_copy(b, like, before, name, change, after(change, before), before))
+            counts[name] = len(one_copy(b, like, before, name, change, after(change, before), before, start + [after(change, before)]))
         changed = b.folder(like)
         b.run(changed, *CHANGES["swap"])
-        counts["undo"] = len(one_copy(b, changed, after(CHANGES["swap"], before), "undo", ("undo",), before, after(CHANGES["swap"], before)))
+        counts["undo"] = len(one_copy(b, changed, after(CHANGES["swap"], before), "undo", ("undo",), before, after(CHANGES["swap"], before), start + [after(CHANGES["swap"], before)]))
         b.run(changed, "undo")
-        counts["redo"] = len(one_copy(b, changed, before, "redo", ("redo",), after(CHANGES["swap"], before), before))
+        counts["redo"] = len(one_copy(b, changed, before, "redo", ("redo",), after(CHANGES["swap"], before), before, start + [after(CHANGES["swap"], before)]))
         for one, other in (("another text", ("put", "Q", "theirs")), ("delete", ("put", "Q", "theirs")), ("move", ("put", "G", "theirs")), ("swap", ("delete", "W")), ("a new text", ("move", "Q", "G"))):
             two_copies(b, like, before, one, CHANGES[one], other)
         return b, counts
@@ -173,6 +183,7 @@ def check(exe):
 
 BROKEN = {
     "writes over a text in place": ("Store.swift", "done = renamex_np(temporary, paths[0], change.before[0] == nil ? UInt32(RENAME_EXCL) : 0)", "unlink(temporary); unlink(paths[0]); try Files.write(text, to: paths[0]); done = 0"),
+    "doesn’t find out whether a killed change happened": ("Store.swift", 'mark(name, (try? holds(record.before, on: record.keys)) == true ? .undone : .done)', "mark(name, .done)"),
     "has no lock": ("Store.swift", "while flock(lock, LOCK_EX | LOCK_NB) != 0 {", "while flock(lock, LOCK_EX | LOCK_NB) == 7 {"),
 }
 
@@ -198,8 +209,7 @@ if __name__ == "__main__":
     words = sys.argv[1:]
     if "--broken" in words:
         fine = True
-        for name in BROKEN:
-            found = broken(name)
+        for name, found in zip(BROKEN, concurrent.futures.ThreadPoolExecutor(3).map(broken, BROKEN)):
             fine = fine and bool(found.wrong)
             print("ok  " if found.wrong else "NO  ", f"a copy that {name}: {len(found.wrong)} of {found.tries} checks fail, such as\n      " + "\n      ".join(found.wrong[:2]))
         sys.exit(not fine)

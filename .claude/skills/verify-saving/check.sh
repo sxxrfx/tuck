@@ -23,7 +23,7 @@ run() { # name, expected, copies, asks, the guard that is taken out
   run "two copies, three changes" holds "\"a\", \"b\"" $((3 + ${DEEP:-0})) "" &
   wait
   for guard in $guards; do
-    if [[ $guard == Marks ]] { run "without $guard" breaks "\"a\"" 4 $guard & } else { run "without $guard" breaks "\"a\", \"b\"" 2 $guard & }
+    run "without $guard" breaks "\"a\", \"b\"" $([[ $guard == Marks ]] && print 3 || print 2) $guard &
     (( ++n % 3 )) || wait
   done
   wait

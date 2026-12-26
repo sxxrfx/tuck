@@ -56,52 +56,61 @@ final class Store {
     func undo(redo: Bool = false) throws -> Change? {
         _ = try open()
         return try locked {
-            forgetOldRecords()
-            finishMarks(redo)
-            guard let name = next(redo), let record = record(name) else { return nil }
+            tidyRecords()
+            // They are in the order of the changes. Undo takes the last one that is done, redo the one right after that.
+            let names = Files.list(records), last = names.lastIndex { $0.hasSuffix(Mark.done.rawValue) }
+            guard let name = redo ? names.dropFirst(last.map { $0 + 1 } ?? 0).first : last.map({ names[$0] }), let record = record(name) else { return nil }
             let change = redo ? record : record.reversed
             guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
-            try perform(change)
-            mark(name, done: redo)
+            let going = mark(name, .now)
+            do { try perform(change) } catch { mark(going, redo ? .undone : .done); throw error }
+            mark(going, redo ? .done : .undone)
             Files.settle(records)
             return change
         }
     }
 
-    /// The records are in the order of the changes. Undo takes the last one that is done, redo the one right after that.
-    private func next(_ redo: Bool) -> String? {
-        let names = Files.list(records), last = names.lastIndex { $0.hasSuffix(".done") }
-        return redo ? names.dropFirst(last.map { $0 + 1 } ?? 0).first : last.map { names[$0] }
-    }
-
-    /// Tuck may have been closed between a change to the keys and its mark, or between a record and its change.
-    private func finishMarks(_ redo: Bool = false) {
-        for isUndone in [!redo, redo] {
-            guard let name = next(isUndone), let record = record(name),
-                  (try? holds(isUndone ? record.after : record.before, on: record.keys)) == true else { continue }
-            mark(name, done: isUndone)
-        }
-    }
-    private func record(_ name: String) -> Change? {
-        (try? Files.read("\(records)/\(name)")).flatMap { try? JSONDecoder().decode(Change.self, from: Data($0.utf8)) }
-    }
-    private func mark(_ name: String, done: Bool) {
-        rename("\(records)/\(name)", "\(records)/\(name.prefix(9))\(done ? ".done" : ".undone")")
-    }
-
     private func make(_ change: Change) throws {
         _ = try open()
         try locked {
-            forgetOldRecords()
+            tidyRecords()
             guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
             try Files.makeFolder(records)
-            finishMarks()
-            let taken = Files.list(records), number = (taken.compactMap { Int($0.prefix(9)) }.max() ?? 0) + 1
-            let record = "\(records)/\(String(repeating: "0", count: 9 - String(number).count))\(number).done"
+            for name in Files.list(records).reversed() where name.hasSuffix(Mark.undone.rawValue) { unlink("\(records)/\(name)") }
+            let number = (Files.list(records).compactMap { Int($0.prefix(9)) }.max() ?? 0) + 1
+            let name = String(repeating: "0", count: 9 - String(number).count) + String(number) + Mark.now.rawValue
             try Files.write(String(decoding: JSONEncoder().encode(change), as: UTF8.self), to: temporary)
-            guard rename(temporary, record) == 0 else { throw Trouble.disk() }
-            do { try perform(change) } catch { unlink(record); throw error }
-            for name in taken where name.hasSuffix(".undone") { unlink("\(records)/\(name)") }
+            guard rename(temporary, "\(records)/\(name)") == 0 else { throw Trouble.disk() }
+            do { try perform(change) } catch { unlink("\(records)/\(name)"); throw error }
+            mark(name, .done)
+        }
+    }
+
+    // MARK: Records
+
+    /// What a record's name says about its change. `now` is on it while the keys change.
+    private enum Mark: String { case done = ".done", undone = ".undone", now = ".now" }
+
+    @discardableResult private func mark(_ name: String, _ mark: Mark) -> String {
+        let marked = "\(name.prefix(9))\(mark.rawValue)"
+        rename("\(records)/\(name)", "\(records)/\(marked)")
+        return marked
+    }
+
+    private func record(_ name: String) -> Change? {
+        (try? Files.read("\(records)/\(name)")).flatMap { try? JSONDecoder().decode(Change.self, from: Data($0.utf8)) }
+    }
+
+    /// Forgets those of more than a day ago, and finds out whether a change happened during which Tuck was killed.
+    private func tidyRecords() {
+        for name in Files.list(records) {
+            var facts = stat()
+            if stat("\(records)/\(name)", &facts) == 0, facts.st_mtimespec.tv_sec < time(nil) - 86_400 {
+                unlink("\(records)/\(name)")
+            } else if name.hasSuffix(Mark.now.rawValue), let record = record(name) {
+                Files.settle(keys)
+                mark(name, (try? holds(record.before, on: record.keys)) == true ? .undone : .done)
+            }
         }
     }
 
@@ -214,12 +223,5 @@ final class Store {
         }
         unlink(temporary)
         return try body()
-    }
-
-    private func forgetOldRecords() {
-        for name in Files.list(records) {
-            var facts = stat()
-            if stat("\(records)/\(name)", &facts) == 0, facts.st_mtimespec.tv_sec < time(nil) - 86_400 { unlink("\(records)/\(name)") }
-        }
     }
 }
