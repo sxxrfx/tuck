@@ -614,6 +614,11 @@ def in_front(b, me):
         c.post(); c.until("it opens again", c.seen, 3); c.post()
         c.until("and the shortcut closes it", lambda: not c.seen(), 1)
         c.check("the keyboard is back then too", b.tool("focus") == typist)
+        c("open"); time.sleep(1)
+        c.note(f"memory with the panel really on the screen: {b.tool('use', c.pid).split()[0]} KB")
+        c("press", "shift+q"); c("type", " and more"); time.sleep(1)
+        c.note(f"memory while a text is changed there: {b.tool('use', c.pid).split()[0]} KB")
+        c("press", "esc"); c("close")
         c.end()
 
 
