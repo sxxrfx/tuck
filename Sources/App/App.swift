@@ -120,7 +120,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
     let tuck = Tuck()
     private(set) lazy var board = Board(tuck)
     private(set) var isLeaving = false
-    private var pocket: NSStatusItem?, folder: DispatchSourceFileSystemObject?, rest: Timer?, grip: Timer?
+    private var pocket: NSStatusItem?, watched: [DispatchSourceFileSystemObject] = [], rest: Timer?, grip: Timer?
 
     init(hasPocket: Bool) {
         super.init(contentRect: NSRect(origin: .zero, size: Board.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -164,6 +164,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         isLeaving = false
         orderOut(nil)
         board.forget()
+        tuck.closed()
         watch(false)
         Hotkeys.release()
         restLater(Place.patience)
@@ -195,14 +196,17 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
 
     /// Another copy, the command line or a text editor may change the keys while they are shown.
     private func watch(_ on: Bool) {
-        folder?.cancel()
-        folder = nil
-        let file = on ? Darwin.open(Place.home + "/keys", O_EVTONLY | O_CLOEXEC) : -1
-        guard file >= 0 else { return }
-        folder = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file, eventMask: [.write, .delete, .rename], queue: .main)
-        folder!.setEventHandler { [unowned self] in if tuck.screen == .keys { tuck.look() } }
-        folder!.setCancelHandler { Darwin.close(file) }
-        folder!.resume()
+        watched.forEach { $0.cancel() }
+        // The folder tells of files that come and go, and each file of what is written into it.
+        watched = (on ? [Place.home + "/keys"] + Key.all.map(Place.store.path) : []).compactMap { path in
+            let file = Darwin.open(path, O_EVTONLY | O_CLOEXEC)
+            guard file >= 0 else { return nil }
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file, eventMask: .write, queue: .main)
+            source.setEventHandler { [unowned self] in watch(true); if tuck.screen == .keys { tuck.look() } }
+            source.setCancelHandler { Darwin.close(file) }
+            source.resume()
+            return source
+        }
     }
 
     func windowDidBecomeKey(_ notification: Notification) { DispatchQueue.main.async { Hotkeys.release() } }

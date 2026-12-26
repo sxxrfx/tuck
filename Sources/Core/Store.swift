@@ -58,7 +58,7 @@ final class Store {
         return try locked {
             tidyRecords()
             // They are in the order of the changes. Undo takes the last one that is done, redo the one right after that.
-            let names = Files.list(records), last = names.lastIndex { $0.hasSuffix(Mark.done.rawValue) }
+            let names = names, last = names.lastIndex { $0.hasSuffix(Mark.done.rawValue) }
             guard let name = redo ? names.dropFirst(last.map { $0 + 1 } ?? 0).first : last.map({ names[$0] }), let record = record(name) else { return nil }
             let change = redo ? record : record.reversed
             guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
@@ -76,9 +76,7 @@ final class Store {
             tidyRecords()
             guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
             try Files.makeFolder(records)
-            for name in Files.list(records).reversed() where name.hasSuffix(Mark.undone.rawValue) { unlink("\(records)/\(name)") }
-            let number = (Files.list(records).compactMap { Int($0.prefix(9)) }.max() ?? 0) + 1
-            let name = String(repeating: "0", count: 9 - String(number).count) + String(number) + Mark.now.rawValue
+            let number = names.last.flatMap { Int($0.prefix(9)) } ?? 0, name = String(format: "%09d", number + 1) + Mark.now.rawValue
             try Files.write(String(decoding: JSONEncoder().encode(change), as: UTF8.self), to: temporary)
             guard rename(temporary, "\(records)/\(name)") == 0 else { throw Trouble.disk() }
             do { try perform(change) } catch { unlink("\(records)/\(name)"); throw error }
@@ -91,6 +89,9 @@ final class Store {
     /// What a record's name says about its change. `now` is on it while the keys change.
     private enum Mark: String { case done = ".done", undone = ".undone", now = ".now" }
 
+    /// In the order of the changes. Other files, such as one of Finder's, are left alone.
+    private var names: [String] { Files.list(records).filter { $0.prefix(9).allSatisfy(("0"..."9").contains) && Mark(rawValue: String($0.dropFirst(9))) != nil } }
+
     @discardableResult private func mark(_ name: String, _ mark: Mark) -> String {
         let marked = "\(name.prefix(9))\(mark.rawValue)"
         rename("\(records)/\(name)", "\(records)/\(marked)")
@@ -101,16 +102,21 @@ final class Store {
         (try? Files.read("\(records)/\(name)")).flatMap { try? JSONDecoder().decode(Change.self, from: Data($0.utf8)) }
     }
 
-    /// Forgets those of more than a day ago, and finds out whether a change happened during which Tuck was killed.
+    /// Finds out whether a change happened during which Tuck was killed, and forgets what is more than a day old or was taken back before a newer change.
     private func tidyRecords() {
-        for name in Files.list(records) {
+        var undone: [String] = []
+        func forget(_ name: String) { unlink("\(records)/\(name)") }
+        for var name in names {
             var facts = stat()
-            if stat("\(records)/\(name)", &facts) == 0, facts.st_mtimespec.tv_sec < time(nil) - 86_400 {
-                unlink("\(records)/\(name)")
-            } else if name.hasSuffix(Mark.now.rawValue), let record = record(name) {
+            if stat("\(records)/\(name)", &facts) == 0, facts.st_mtimespec.tv_sec < time(nil) - 86_400 { forget(name); continue }
+            if name.hasSuffix(Mark.now.rawValue), let record = record(name) {
                 Files.settle(keys)
-                mark(name, (try? holds(record.before, on: record.keys)) == true ? .undone : .done)
+                let happened = (try? holds(record.before, on: record.keys)) != true
+                // A new change that never happened mustn't come between those that can be made again.
+                if !happened, !undone.isEmpty { forget(name); continue }
+                name = mark(name, happened ? .done : .undone)
             }
+            if name.hasSuffix(Mark.undone.rawValue) { undone.append(name) } else { undone.forEach(forget); undone = [] }
         }
     }
 
@@ -183,12 +189,14 @@ final class Store {
         if let arrival = try open() { return arrival }
         var arrival = Arrival()
         for text in try missing() {
-            guard let key = Key.all.first(where: { (try? read($0)) == .some(nil) }) else { arrival.left += 1; continue }
+            guard let key = Key.all.first(where: isEmpty) else { arrival.left += 1; continue }
             try make(Change(keys: [key.name], before: [nil], after: [text]))
             arrival.brought += 1
         }
         return arrival
     }
+
+    private func isEmpty(_ key: Key) -> Bool { do { return try read(key) == nil } catch { return false } }
 
     private func oldTexts() throws -> [String] {
         let trouble = Trouble(code: "old", say: "Tuck can’t read the old Tuck’s file. Your texts are still in it.")

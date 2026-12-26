@@ -140,6 +140,25 @@ def two_copies(b, like, before, name, change, other):
     b.each(attempt, [(at,) for at in range(1, len(steps) + 1)])
 
 
+def after_an_undo(b, like, before):
+    """A change that fails or is ended must leave alone what can be made again. One that was made ends it."""
+    start = b.folder(like)
+    b.run(start, "put", "E", "taken back"); b.run(start, "undo")
+    change, now = CHANGES["a new text"], after(CHANGES["a new text"], before)
+    steps = b.steps(start, change)
+
+    def attempt(at, how):
+        where, home = f"a new text after an undo, {how} at step {at} ({steps[at - 1]})", b.folder(start)
+        b.run(home, *change, at=at, do=how)
+        found, again = b.keys(home), b.run(home, "redo")
+        want = {**before, "E": "taken back"} if found == before else now
+        b.expect(found in (before, now) and again["ok"] == (found == before) and b.keys(home) == want, f"{where}: {short(found)}, then redo gave {again} and {short(b.keys(home))}")
+        b.expect(not b.run(home, "redo")["ok"], f"{where}: there was more to redo")
+        shutil.rmtree(home, ignore_errors=True)
+    b.each(attempt, [(at, how) for at in range(1, len(steps) + 1) for how in ("kill", "full") + (("half",) if steps[at - 1].startswith("write") else ())])
+    return steps
+
+
 def arriving(b):
     """The old Tuck's file. Until its texts are on the keys, nothing says that they are."""
     old = b.box + "/entries.json"
@@ -174,6 +193,7 @@ def check(exe):
         start = [{}, {"Q": A}, {"Q": A, "W": B.strip()}, before]
         for name, change in CHANGES.items():
             counts[name] = len(one_copy(b, like, before, name, change, after(change, before), before, start + [after(change, before)]))
+        counts["a new text after an undo"] = len(after_an_undo(b, like, before))
         changed = b.folder(like)
         b.run(changed, *CHANGES["swap"])
         counts["undo"] = len(one_copy(b, changed, after(CHANGES["swap"], before), "undo", ("undo",), before, after(CHANGES["swap"], before), start + [after(CHANGES["swap"], before)]))
@@ -188,7 +208,7 @@ def check(exe):
 
 BROKEN = {
     "writes over a text in place": ("Store.swift", "done = renamex_np(temporary, paths[0], change.before[0] == nil ? UInt32(RENAME_EXCL) : 0)", "unlink(temporary); unlink(paths[0]); try Files.write(text, to: paths[0]); done = 0"),
-    "doesn’t find out whether a killed change happened": ("Store.swift", 'mark(name, (try? holds(record.before, on: record.keys)) == true ? .undone : .done)', "mark(name, .done)"),
+    "doesn’t find out whether a killed change happened": ("Store.swift", "let happened = (try? holds(record.before, on: record.keys)) != true", "let happened = true"),
     "has no lock": ("Store.swift", "while flock(lock, LOCK_EX | LOCK_NB) != 0 {", "while flock(lock, LOCK_EX | LOCK_NB) == 7 {"),
 }
 

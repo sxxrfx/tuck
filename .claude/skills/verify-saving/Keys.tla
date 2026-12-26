@@ -17,7 +17,8 @@ CONSTANTS Copies, Keys, Asks,
           RecordFirst,\* the record for undo is on the disk before the change
           Settle,     \* "saved" is said only after the folder is on the disk
           FillAside,  \* the first folder is filled under another name
-          Marks       \* a record says that its change is going on, so the next copy finds out whether it happened
+          Marks,      \* a record says that its change is going on, so the next copy finds out whether it happened
+          Late        \* what was taken back is forgotten only after a newer change was made
 
 None == "none"            \* an empty key
 Half == "half"            \* a file that was only written in part
@@ -87,7 +88,7 @@ Refuse(p) == Leave(p) /\ Go(p, "idle") /\ job' = [job EXCEPT ![p] = NoJob]
 
 DoCompare(p) == /\ pc[p] = "compare"
                 /\ IF Compare /\ ~Holds(job[p].before, job[p].keys)
-                   THEN Refuse(p) ELSE Go(p, "clear") /\ UNCHANGED <<lock, job>>
+                   THEN Refuse(p) ELSE Go(p, IF RecordFirst THEN "record" ELSE "write") /\ UNCHANGED <<lock, job>>
                 /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, records, asked>>
 Newest == IF records = {} THEN 0 ELSE CHOOSE n \in {r.n: r \in records}: \A r \in records: r.n <= n
 Record(p) == /\ pc[p] = "record"
@@ -98,18 +99,22 @@ Record(p) == /\ pc[p] = "record"
              /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, asked>>
 
 Marked(p, state) == {IF r.n = job[p].record THEN [r EXCEPT !.state = state] ELSE r: r \in records}
-(* A copy may have been killed while the keys changed. The record says so, and its keys say whether they did. *)
+(* A copy may have been killed while the keys changed. The record says so, and its keys say whether they did.  *)
+(* A new change that never happened goes when others before it were taken back, as it would stand between them. *)
 Happened(r) == IF r.state = "now" THEN [r EXCEPT !.state = IF Holds(r.before, r.keys) THEN "undone" ELSE "done"] ELSE r
+Between(r) == r.state = "now" /\ Holds(r.before, r.keys) /\ \E o \in records: o.state = "undone" /\ o.n < r.n
+              /\ \A d \in records: (d.state = "done" => d.n < o.n \/ d.n > r.n)
 Tidy(p) == /\ pc[p] = "tidy"
-           /\ records' = (IF Marks THEN {Happened(r): r \in records} ELSE records)
+           /\ records' = (IF Marks THEN {Happened(r): r \in {r \in records: ~Between(r)}} ELSE records)
            /\ past' = (IF Marks /\ \E r \in records: r.state = "now" THEN {[v |-> version, d |-> disk]} ELSE past)
-           /\ Go(p, IF job[p].kind \in {"undo", "redo"} THEN "pick" ELSE "compare")
+           /\ Go(p, "clear")
            /\ UNCHANGED <<disk, raw, tmp, filling, version, told, lock, job, asked>>
-(* What was taken back can't be made again once there is a new change. The newest goes first. *)
+(* What was taken back can't be made again once there is a newer change. *)
+Superseded(r) == r.state = "undone" /\ \E d \in records: d.state = "done" /\ d.n > r.n
 Clear(p) == /\ pc[p] = "clear"
-            /\ LET gone == {r \in records: r.state = "undone"}
-               IN IF gone = {} THEN UNCHANGED records /\ Go(p, IF RecordFirst THEN "record" ELSE "write")
-                  ELSE records' = records \ {r \in gone: \A o \in gone: o.n <= r.n} /\ UNCHANGED pc
+            /\ LET gone == {r \in records: Superseded(r) \/ (~Late /\ job[p].kind \notin {"undo", "redo"} /\ r.state = "undone")}
+               IN IF gone = {} THEN UNCHANGED records /\ Go(p, IF job[p].kind \in {"undo", "redo"} THEN "pick" ELSE "compare")
+                  ELSE records' = records \ {r \in gone: \A o \in gone: o.n >= r.n} /\ UNCHANGED pc
             /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, lock, job, asked>>
 (* The records are in the order of the changes. Undo takes the last one that is done, redo the one right after that. *)
 Last == LET done == {r.n: r \in {r \in records: r.state = "done"}} IN IF done = {} THEN 0 ELSE CHOOSE n \in done: \A o \in done: o <= n
@@ -207,5 +212,8 @@ Survives == disk = disk' \/ \E was \in past: was.d = disk'
 \* Undo leads back to what all keys held before a change, and redo to what they held after it. Neither makes a mix that nobody asked for.
 \* A change that was killed before it was made can still be made with redo.
 InOrder == [][\A p \in Copies: (pc[p] = "change" /\ pc'[p] # "idle" /\ disk' # disk) => (Back(p) => <<disk', disk>> \in made) /\ (job[p].kind = "redo" => <<disk, disk'>> \in made)]_vars
+\* What was taken back can be made again until a newer change is made. One that failed doesn't count.
+Forgotten(r) == r.state = "undone" /\ ~\E s \in records': s.n = r.n
+RedoStays == [][\A r \in records: Forgotten(r) => \E d \in records: d.state = "done" /\ d.n > r.n]_vars
 OnlyAsked == [][disk' # disk => Arrives \/ (\E p \in Copies: pc[p] = "change" /\ Asked(p)) \/ (PowerCut /\ Survives)]_vars
 =============================================================================

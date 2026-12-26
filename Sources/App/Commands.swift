@@ -46,6 +46,7 @@ enum Commands {
             return key
         }
         func text(on key: Key) throws -> String {
+            _ = try store.open()
             guard let text = try store.read(key) else { throw Trouble(code: "empty", say: "\(key.name) is empty.") }
             return text
         }
@@ -56,7 +57,7 @@ enum Commands {
         case "copy": try Clipboard.put(text(on: key(0)))
         case "put":
             guard more.count == 2 else { throw Trouble(code: "usage", say: "tuck put KEY TEXT") }
-            let text = more[1] == "-" ? String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) : more[1]
+            guard let text = more[1] == "-" ? String(validating: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) : more[1] else { throw Trouble(code: "unreadable", say: "The input isn’t text that Tuck can read.") }
             _ = try store.open()
             try store.put(text, on: key(0), over: store.read(key(0)))
         case "delete": try store.remove(key(0), seen: text(on: key(0)))
@@ -94,17 +95,18 @@ enum Commands {
     }
 
     private static func change(_ words: [String]) throws {
-        guard words.count == 2 else { if words.isEmpty { return }; throw Trouble(code: "usage", say: "tuck settings shortcut KEYS | pocket on|off | login on|off") }
+        if words.isEmpty { return }
+        let usage = Trouble(code: "usage", say: "tuck settings shortcut alt+t | pocket on|off | login on|off")
+        guard words.count == 2, words[0] == "shortcut" || ["on", "off"].contains(words[1]) else { throw usage }
         var settings = Settings.now
         switch words[0] {
         case "shortcut":
-            guard let (code, flags, _) = keys(words[1]) else { throw Trouble(code: "usage", say: "Name the keys, such as alt+t.") }
-            let new = Shortcut(code: code, held: (flags.contains(.command) ? 256 : 0) | (flags.contains(.shift) ? 512 : 0) | (flags.contains(.option) ? 2048 : 0) | (flags.contains(.control) ? 4096 : 0))
+            guard let new = keys(words[1]).map({ Shortcut(code: $0.code, $0.flags) }), new.isUsable else { throw Trouble(code: "usage", say: "Name keys with cmd, alt or ctrl, such as alt+t.") }
             guard new == settings.shortcut || !new.isTaken else { throw Trouble(code: "taken", say: "\(new.name) is used by another app.") }
             settings.shortcut = new
         case "pocket": settings.pocket = words[1] == "on"
         case "login": return try Login.set(words[1] == "on")
-        default: throw Trouble(code: "usage", say: "There is no setting “\(words[0])”.")
+        default: throw usage
         }
         try FileManager.default.createDirectory(atPath: Place.home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try settings.save()
@@ -123,13 +125,20 @@ enum Commands {
                                               "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
         if let (code, types) = named[last] { return (code, flags, types) }
         if last.first == "f", let number = UInt32(last.dropFirst()), 1...20 ~= number { return (Letters.functions[Int(number) - 1], flags, String(UnicodeScalar(0xf703 + number)!)) }
-        return Key(name: last).map { ($0.code, flags, flags.contains(.shift) ? last.uppercased() : last) }
+        // The twenty by their place, any other by what it types.
+        return (Key(name: last)?.code ?? (0...50).first { Letters.typed($0, held: 0) == last }).map { ($0, flags, flags.contains(.shift) ? last.uppercased() : last) }
     }
 
     static func json(_ value: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "{\"ok\":false}" }
         let text = String(decoding: data, as: UTF8.self)
         return value["ok"] as? Bool == true ? text : "{\"ok\":false," + text.dropFirst().replacingOccurrences(of: ",\"ok\":false", with: "").replacingOccurrences(of: "\"ok\":false,", with: "")
+    }
+}
+
+extension Shortcut {
+    init(code: Int, _ flags: NSEvent.ModifierFlags) {
+        self.init(code: code, held: (flags.contains(.command) ? 256 : 0) | (flags.contains(.shift) ? 512 : 0) | (flags.contains(.option) ? 2048 : 0) | (flags.contains(.control) ? 4096 : 0))
     }
 }
 
@@ -164,7 +173,7 @@ extension Window {
         default: return Commands.json(["ok": false, "error": "usage", "say": "The app doesn’t know “\(words[0])”."])
         }
         var state: [String: Any] = ["ok": true, "open": isVisible, "keyboard": isKeyWindow, "screen": tuck.screenName, "note": tuck.note.text, "names": board.parts.map(\.name).filter { !$0.isEmpty }, "on": board.parts.compactMap { if case .toggle(true) = $0.look { $0.name } else { nil } }]
-        if let focus = board.focus { state["focus"] = focus }
+        if let focus = board.focused { state["focus"] = focus.name }
         if let key = tuck.copied { state["copied"] = key.name }
         if case .editing = tuck.screen, let editor = board.editor { state["draft"] = tuck.draft; state["selected"] = (editor.string as NSString).substring(with: editor.selectedRange()) }
         return Commands.json(state)

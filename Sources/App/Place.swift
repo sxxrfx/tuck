@@ -26,7 +26,8 @@ struct Settings: Codable, Equatable {
 
     private static let path = Place.home + "/settings.json"
     static var now: Settings {
-        guard let text = try? Files.read(path), let settings = try? JSONDecoder().decode(Settings.self, from: Data(text.utf8)) else { return Settings() }
+        guard let text = try? Files.read(path), var settings = try? JSONDecoder().decode(Settings.self, from: Data(text.utf8)) else { return Settings() }
+        if settings.shortcut?.isUsable == false { settings.shortcut = nil }
         return settings
     }
     func save() throws {

@@ -131,6 +131,7 @@ def change_a_text(b, me):
     c.check("the pencil opens it too", c("click", "Change W")["draft"] == TEXTS[6])
     c("press", "cmd+a"); c("press", "cmd+x")
     c.check("⌘X cuts", c.window()["draft"] == "" and c.clipboard()["text"] == TEXTS[6])
+    c.check("marked like every text that Tuck copies", "org.nspasteboard.ConcealedType" in c.clipboard()["types"])
     c("press", "cmd+z")
     c.check("⌘Z in the text box brings the words back", c.window()["draft"] == TEXTS[6])
     c("press", "cmd+shift+z")
@@ -139,6 +140,11 @@ def change_a_text(b, me):
     c.check("Esc keeps the old text", c.file("W") == TEXTS[6])
     c("open"); c("press", "shift+e"); c("type", " --unfinished"); c("close"); c("open")
     c.check("words that aren’t saved are still there after closing", c.window()["draft"] == TEXTS[7] + " --unfinished")
+
+
+    c("press", "cmd+comma")
+    c.check("⌘, doesn’t throw them away", c.window()["draft"] == TEXTS[7] + " --unfinished" and c.has("Save this text or cancel it first."))
+    c.picture("not-yet")
 
 
 @feature
@@ -156,6 +162,8 @@ def use_what_you_copied(b, me):
     c("click", "Use what you copied")
     c.check("the button brings it back", c.window()["draft"] == "copied elsewhere")
     c("press", "esc"); c("press", "shift+1")
+    c("type", " and typed"); c("click", "Use what you copied"); c("press", "cmd+z", fine=False)
+    c.check("⌘Z brings back what was typed", c.window()["draft"] == TEXTS[0] + " and typed")
     c("click", "Use what you copied"); c("press", "return")
     c.check("it can replace a text", c.file("1") == "copied elsewhere")
     c.clipboard("a password", private=True)
@@ -227,6 +235,10 @@ def saving_fails(b, me):
     c.picture("meanwhile")
     c("press", "return")
     c.check("until you say so again", c.file("1") == "new words")
+    c("press", "shift+1"); c("press", "cmd+a"); c("type", TEXTS[6]); c("delete", "W"); c("press", "return")
+    c.check("a text that is no longer on the other key can be saved", c.file("1") == TEXTS[6])
+    c("put", "W", "café"); c("press", "shift+1"); c("press", "cmd+a"); c("type", "cafe\u0301"); c("press", "return")
+    c.check("two texts that only look the same are two", c.file("1") == "cafe\u0301")
     os.chmod(c.home, 0o500); os.chmod(c.home + "/keys", 0o500)
     try:
         c("press", "shift+2"); c("press", "cmd+a"); c("type", "can’t be written"); c("press", "return")
@@ -329,6 +341,14 @@ def letters_of_your_keyboard(b, me):
         c.check("the key at Q’s place still copies Q’s text", c.clipboard()["text"] == TEXTS[5])
 
 
+    c = Copy(b, me, "turkish", TUCK_LAYOUT="com.apple.keylayout.Turkish").start()
+    letters = c("state")["letters"]
+    c.check(f"turkish: I and İ are two keys: {letters}", letters["R"] == "I" and letters["S"] == "İ")
+    c("put", "R", "text of R"); c("put", "S", "text of S")
+    c("open"); c.picture("turkish"); c("press", "right", "down", "down", "right", "shift+return")
+    c.check("the arrows reach the second", c.window()["draft"] == "text of S")
+
+
 @feature
 def shortcut(b, me):
     """Another shortcut than ⌥T."""
@@ -361,6 +381,7 @@ def shortcut(b, me):
             c.check("so is one that macOS uses", c.has("⌃F7 is used by"))
         finally:
             holder.kill(); holder.wait()
+        c("click", "Change")
         c("click", "Done"); c("press", "esc"); c.post()
         c.until("the old one still works", lambda: c.window()["open"], 3)
         c.end()
@@ -377,9 +398,17 @@ def settings(b, me):
     c("click", "Pocket in the menu bar")
     c.check("the pocket is on", c("state")["settings"]["pocket"])
     c.picture("on")
+    c("click", "Pocket in the menu bar"); c("press", "tab", "tab", "tab", "space")
+    c.check("the keyboard works a switch too", c("state")["settings"]["pocket"])
     c("click", "Pocket in the menu bar")
     c("click", "Show in Finder")
     c.check("Finder gets the first text’s file", c.has(f"{c.home}/keys/1.txt"))
+    c("click", "Change"); c("click", "Done"); c("press", "ctrl+alt+shift+cmd+f16")
+    c.check("a change of the shortcut that was left takes no keys", c("state")["settings"]["shortcut"] == "⌥T")
+    c("click", "Settings"); c("click", "Change"); c("close"); c("open"); c("press", "q")
+    c.check("nor does one that was closed", c.clipboard().get("text") == TEXTS[5])
+    c.until("closed", lambda: not c.window()["open"], 1)
+    c("open"); c("click", "Settings")
     c("click", "Done")
     c.check("Done goes back", c.window()["screen"] == "keys")
     c("click", "Settings"); c("click", "Quit Tuck", fine=False)
@@ -433,6 +462,8 @@ def files_changed_by_others(b, me):
     c.until("an open panel shows it", lambda: c.has("Q: from the command line"))
     open(c.path("W") + "~", "w").write("\nfrom an editor\n\n"); os.rename(c.path("W") + "~", c.path("W"))
     c.until("a text editor’s too", lambda: c.has("W: from an editor"))
+    open(c.path("W"), "w").write("written in place")
+    c.until("also one that writes into the file itself", lambda: c.has("W: written in place"))
     open(c.path("E"), "wb").write(b"\xff\xfe\x00a")
     c("close"); c("open")
     c.check("a file that isn’t text shows as that", c.has("E: can’t be read"))
@@ -539,6 +570,17 @@ def command_line(b, me):
     c.check("import brings back what isn’t here", c("import")["brought"] == 1 + (TEXTS[5] not in c.keys().values()))
     for words, error in ((["read", "P"], "key"), (["read", "B"], "empty"), (["window"], "closed"), (["dance"], "usage"), (["settings", "shortcut", "nope"], "usage")):
         c.check(f"{words} says {error}", c(*words, fine=False)["error"] == error)
+    for words in (["settings", "shortcut", "shift+g"], ["settings", "pocket", "true"], ["settings", "login", "yes"]):
+        c.check(f"{words} is refused", c(*words, fine=False).get("error") == "usage")
+    c.check("any key can be named", c("settings", "shortcut", "ctrl+alt+shift+cmd+l")["settings"]["shortcut"] == "⌃⌥⇧⌘L")
+    said = sh(b.exe, "put", "B", "-", env=c.env, input="caf\udce9", errors="surrogateescape", timeout=30).stdout
+    c.check(f"bytes that aren’t text are refused: {said}", '"ok":false' in said and c.file("B") is None)
+    for settings in ('{"shortcut":{"code":-1,"held":0},"pocket":false}', '{"shortcut":{"code":70000,"held":2048},"pocket":false}', '{"shortcut":{"code":5,"held":0},"pocket":false}'):
+        open(c.home + "/settings.json", "w").write(settings)
+        said = sh(b.exe, "state", env=c.env, timeout=30).stdout
+        c.check(f"with settings that make no sense it uses ⌥T: {settings}", '"shortcut":"⌥T"' in said)
+    first = Copy(b, me, "first", old=["old one", "old two"])
+    first.check("before the first start the old texts are there too", first("read", "1", fine=False).get("text") == "old one")
     c("settings", "shortcut", "ctrl+alt+shift+cmd+f16")
     c.check("settings", c("settings", "pocket", "off")["settings"]["shortcut"] == "⌃⌥⇧⌘F16")
     c.check("help", "tuck state" in sh(b.exe, "help").stdout)

@@ -6,7 +6,12 @@ struct Part {
     let name: String, look: Look, frame: NSRect
     var act: (() -> Void)?
 
-    var isKey: Bool { if case .key = look { true } else { false } }
+    /// Which one it is among those that can be pressed. Two keys can have the same name.
+    enum Spot: Equatable { case key(Key), pencil(Key), other(String) }
+    var spot: Spot? {
+        switch look { case .key(let key): .key(key); case .pencil(let key): .pencil(key); default: act == nil ? nil : .other(name) }
+    }
+    var key: Key? { if case .key(let key) = look { key } else { nil } }
 }
 
 /// The colours of the design: calm beside other work, and cream all over while there is no text yet. Every text on them has a contrast of 4.8 to 1 or more.
@@ -27,11 +32,12 @@ final class Board: NSView, NSTextViewDelegate {
     static let size = NSSize(width: 640, height: 396)
     let tuck: Tuck
     private(set) var parts: [Part] = []
-    private(set) var focus: String?
+    private var focus: Part.Spot?
+    var focused: Part? { focus.flatMap { focus in parts.first { $0.spot == focus } } }
     /// Made for the first text that is changed, and kept here, as nothing else holds it while it isn't shown.
     private var box: NSScrollView?
     var editor: NSTextView? { box?.documentView as? NSTextView }
-    private var hover: String?, pressed: String?, isShift = false
+    private var hover: Part.Spot?, pressed: Part.Spot?, isShift = false
     private var drag: (key: Key, start: NSPoint, now: NSPoint)?
     private var shown = Tuck.Screen.keys
 
@@ -61,7 +67,7 @@ final class Board: NSView, NSTextViewDelegate {
         case .settings: settings()
         case .unreadable: unreadable()
         }
-        if let focus, !parts.contains(where: { $0.name == focus }) { self.focus = nil }
+        if focused == nil { focus = nil }
         showEditor()
         shown = tuck.screen
         setAccessibilityChildren(parts.filter { if case .rule = $0.look { false } else { true } }.map { Element($0, self) } + (box?.superview == nil ? [] : [box!]))
@@ -101,11 +107,7 @@ final class Board: NSView, NSTextViewDelegate {
 
     /// The whole text of the key under the pointer, or of the one chosen with the arrows.
     private var pointedText: String? {
-        guard let name = hover ?? focus, let part = parts.first(where: { $0.name == name }) else { return nil }
-        switch part.look {
-        case .key(let key), .pencil(let key): return text(key)?.brief(240)
-        default: return nil
-        }
+        switch hover ?? focus { case .key(let key), .pencil(let key): text(key)?.brief(240); default: nil }
     }
 
     private func editing(_ key: Key, isNew: Bool) -> [Part] {
@@ -193,8 +195,8 @@ final class Board: NSView, NSTextViewDelegate {
     private func drawAll() {
         let paint = paint
         round(bounds, 20, paint.body)
-        for part in parts where drag.map({ part.isKey && part.frame == frame($0.key) }) != true { draw(part, paint) }
-        if let drag, let part = parts.first(where: { $0.isKey && $0.frame == frame(drag.key) }) {
+        for part in parts where drag == nil || part.key != drag?.key { draw(part, paint) }
+        if let drag, let part = parts.first(where: { $0.key == drag.key }) {
             let lift = NSAffineTransform()
             lift.translateX(by: drag.now.x - drag.start.x, yBy: drag.now.y - drag.start.y)
             lift.concat()
@@ -203,27 +205,26 @@ final class Board: NSView, NSTextViewDelegate {
     }
 
     private func draw(_ part: Part, _ paint: Paint) {
-        let frame = part.frame, isHover = hover == part.name, isPressed = pressed == part.name && isHover
+        let frame = part.frame, isFocus = part.spot != nil && focus == part.spot, isHover = part.spot != nil && hover == part.spot, isPressed = isHover && pressed == part.spot
         switch part.look {
         case .key(let key):
             let text = text(key), isFrom = if case .moving(key, _) = tuck.screen { true } else { false }
             let isLit = tuck.copied == key || isFrom, isEmpty = tuck.held[key.index] == .empty, isLow = isPressed || tuck.copied == key
             let face = isLow ? frame.offsetBy(dx: 0, dy: 1) : frame
             round(face, 10, isLit ? paint.go : isEmpty ? paint.well : paint.cap)
-            let ink = isLit ? paint.onGo : isEmpty ? paint.soft : paint.key, soft = isLit ? paint.onGo : isHover || focus == part.name ? paint.key : paint.soft
+            let ink = isLit ? paint.onGo : isEmpty ? paint.soft : paint.key, soft = isLit ? paint.onGo : isHover || isFocus ? paint.key : paint.soft
             if self.isEmpty {
-                write(letter(key), NSRect(x: face.minX + 9, y: face.minY + 6, width: 96, height: 64), 60, 64, isHover || focus == part.name ? paint.go : paint.key, isBold: true)
+                write(letter(key), NSRect(x: face.minX + 9, y: face.minY + 6, width: 96, height: 64), 60, 64, isHover || isFocus ? paint.go : paint.key, isBold: true)
                 break
             }
             write(letter(key), NSRect(x: face.minX + 9, y: face.minY + 7, width: 70, height: 15), 13, 15, ink, isBold: true)
-            let line = text ?? (tuck.held[key.index] == .unreadable ? "Can’t be read" : isHover || focus == part.name ? "Add a text" : "")
-            write(line.plain.prefix(160).replacingOccurrences(of: "@", with: "@\u{200b}"), NSRect(x: face.minX + 9, y: face.minY + 24, width: 92, height: 45), 13, 15, tuck.held[key.index] == .unreadable ? paint.bad : soft)
+            let line = text ?? (tuck.held[key.index] == .unreadable ? "Can’t be read" : isHover || isFocus ? "Add a text" : "")
+            write(line.plain.prefix(160).replacingOccurrences(of: "([@.])(?=\\w)", with: "$1\u{200b}", options: .regularExpression), NSRect(x: face.minX + 9, y: face.minY + 24, width: 92, height: 45), 13, 15, tuck.held[key.index] == .unreadable ? paint.bad : soft)
             if let drag, drag.key != key, frame.contains(drag.now) { ring(face, 10, paint.go) }
         case .pencil(let key):
-            let over = hover == part.name || hover == parts.first { if case .key(key) = $0.look { true } else { false } }?.name
-            guard over || isShift || focus == part.name else { return }
-            if hover == part.name { round(frame, 6, paint.body) }
-            let ink = isShift ? paint.go : hover == part.name ? paint.key : paint.soft
+            guard isHover || hover == .key(key) || isShift || isFocus else { return }
+            if isHover { round(frame, 6, paint.body) }
+            let ink = isShift ? paint.go : isHover ? paint.key : paint.soft
             Glyph.pencil.draw(in: frame, ink)
         case .button(let isMain, let isBad):
             let face = isPressed ? frame.offsetBy(dx: 0, dy: 1) : frame
@@ -245,7 +246,7 @@ final class Board: NSView, NSTextViewDelegate {
             } else { write(text, frame.insetBy(dx: 0, dy: 3.5), 13, 17, paint.key, .center, isBold: true) }
         case .rule: paint.well.setFill(); frame.fill()
         }
-        if focus == part.name, part.act != nil { ring(frame, part.isKey ? 10 : 8, paint.go) }
+        if isFocus { ring(frame, part.key == nil ? 8 : 10, paint.go) }
     }
 
     private func round(_ frame: NSRect, _ radius: CGFloat, _ color: NSColor) {
@@ -274,14 +275,14 @@ final class Board: NSView, NSTextViewDelegate {
     private func point(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
 
     override func mouseMoved(with event: NSEvent) {
-        let name = part(at: point(event))?.name
-        guard name != hover else { return }
-        hover = name
+        let new = part(at: point(event))?.spot
+        guard new != hover else { return }
+        hover = new
         refresh()
     }
     override func mouseExited(with event: NSEvent) { hover = nil; refresh() }
     override func mouseDown(with event: NSEvent) {
-        hover = part(at: point(event))?.name
+        hover = part(at: point(event))?.spot
         (pressed, focus) = (hover, nil)
         needsDisplay = true
     }
@@ -289,8 +290,8 @@ final class Board: NSView, NSTextViewDelegate {
         let now = point(event), start = drag?.start ?? pressedAt ?? now
         if drag == nil {
             pressedAt = start
-            guard tuck.screen == .keys, hypot(now.x - start.x, now.y - start.y) > 6 || !frameOfPressed.contains(now), case .key(let key)? = parts.first(where: { $0.name == pressed })?.look, text(key) != nil else {
-                hover = part(at: now)?.name
+            guard tuck.screen == .keys, hypot(now.x - start.x, now.y - start.y) > 6 || !frameOfPressed.contains(now), case .key(let key) = pressed, text(key) != nil else {
+                hover = part(at: now)?.spot
                 return needsDisplay = true
             }
             drag = (key, start, now)
@@ -299,14 +300,14 @@ final class Board: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
     private var pressedAt: NSPoint?
-    private var frameOfPressed: NSRect { parts.first { $0.name == pressed }?.frame ?? .zero }
+    private var frameOfPressed: NSRect { parts.first { $0.spot == pressed }?.frame ?? .zero }
     override func mouseUp(with event: NSEvent) {
         let now = point(event), target = part(at: now), was = pressed
         (pressed, pressedAt) = (nil, nil)
         if let from = drag?.key {
             drag = nil
             if let seen = text(from), let to = Key.all.first(where: { frame($0).contains(now) }) { tuck.move(from, seen, to: to, tuck.held[to.index]) } else { refresh() }
-        } else if let target, target.name == was { target.act?() }
+        } else if let target, target.spot == was { target.act?() }
         refresh()
     }
     override func rightMouseDown(with event: NSEvent) {
@@ -330,8 +331,8 @@ final class Board: NSView, NSTextViewDelegate {
     private func record(_ event: NSEvent) {
         let flags = event.modifierFlags, code = Int(event.keyCode)
         if code == 53 { return tuck.record(nil) }
-        let held = (flags.contains(.command) ? 256 : 0) | (flags.contains(.shift) ? 512 : 0) | (flags.contains(.option) ? 2048 : 0) | (flags.contains(.control) ? 4096 : 0)
-        if held & ~512 != 0 || (96...122).contains(code) { tuck.record(Shortcut(code: code, held: held)) } // Without ⌃, ⌥ or ⌘ only a function key makes sense.
+        let new = Shortcut(code: code, flags)
+        if new.isUsable { tuck.record(new) }
     }
 
     /// A key by its place. Also called for keys that were pressed before the panel was listening.
@@ -339,7 +340,7 @@ final class Board: NSView, NSTextViewDelegate {
         switch code {
         case 53: tuck.screen == .keys || tuck.screen == .unreadable ? tuck.isOver() : tuck.home()
         case 48: walk(shift ? -1 : 1)
-        case 36, 49, 76: if let focus, let part = parts.first(where: { $0.name == focus }) { act(part, shift) } else if tuck.screen == .settings { tuck.home() }
+        case 36, 49, 76: if let focused { act(focused, shift) } else if tuck.screen == .settings { tuck.home() }
         case 123: step(-1)
         case 124: step(1)
         case 125: step(5)
@@ -352,17 +353,17 @@ final class Board: NSView, NSTextViewDelegate {
     }
     /// The arrows go from key to key.
     private func step(_ by: Int) {
-        let caps = parts.filter(\.isKey)
+        let caps = parts.filter { $0.key != nil }
         guard !caps.isEmpty else { return }
-        let now = caps.firstIndex { $0.name == focus } ?? (by > 0 ? -by : caps.count)
-        if caps.indices.contains(now + by) { focus = caps[now + by].name; refresh() }
+        let now = caps.firstIndex { $0.spot == focus } ?? (by > 0 ? -by : caps.count)
+        if caps.indices.contains(now + by) { focus = caps[now + by].spot; refresh() }
     }
     /// Tab goes through everything that can be pressed.
     func walk(_ by: Int) {
         let all = parts.filter { $0.act != nil }
         guard !all.isEmpty else { return }
-        let now = all.firstIndex { $0.name == focus } ?? (by > 0 ? -1 : all.count)
-        focus = all[(now + by + all.count) % all.count].name
+        let now = all.firstIndex { $0.spot == focus } ?? (by > 0 ? -1 : all.count)
+        focus = all[(now + by + all.count) % all.count].spot
         window?.makeFirstResponder(self)
         refresh()
     }
@@ -400,9 +401,12 @@ final class Board: NSView, NSTextViewDelegate {
         editor.setAccessibilityLabel("Text on \(letter(key))")
         editor.setAccessibilityPlaceholderValue("Type or paste a text")
         if !editor.string.isExactly(tuck.draft) {
-            editor.string = tuck.draft
-            // What was only copied is selected, so typing replaces it.
-            editor.setSelectedRange(isNew && text(key) == nil ? NSRange(location: 0, length: editor.string.utf16.count) : NSRange(location: editor.string.utf16.count, length: 0))
+            let draft = tuck.draft as NSString
+            if isNew {
+                editor.string = tuck.draft
+                // What was only copied is selected, so typing replaces it.
+                editor.setSelectedRange(text(key) == nil ? NSRange(location: 0, length: draft.length) : NSRange(location: draft.length, length: 0))
+            } else { editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count)) } // So that ⌘Z can take it back.
         }
         if focus == nil { window?.makeFirstResponder(editor) }
     }
@@ -436,9 +440,7 @@ enum Glyph {
 /// The text box. It uses the clipboard that the rest of Tuck uses, so that a try never touches the person's own.
 final class Editor: NSTextView {
     override func copy(_ sender: Any?) {
-        guard selectedRange().length > 0 else { return }
-        Copied.board.clearContents()
-        Copied.board.setString((string as NSString).substring(with: selectedRange()), forType: .string)
+        if selectedRange().length > 0 { try? Clipboard.put((string as NSString).substring(with: selectedRange())) }
     }
     /// AppKit doesn't tell its delegate when undo changed the text.
     func takeBack(redo: Bool) {

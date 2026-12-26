@@ -3,7 +3,12 @@ import ServiceManagement
 
 /// What the panel shows and everything a person can do in it. The panel's keys, its buttons, VoiceOver and the command line all end here.
 final class Tuck {
-    enum Held: Equatable { case empty, text(String), unreadable }
+    enum Held: Equatable {
+        case empty, text(String), unreadable
+        static func == (a: Held, b: Held) -> Bool {
+            switch (a, b) { case (.empty, .empty), (.unreadable, .unreadable): true; case (.text(let a), .text(let b)): a.isExactly(b); default: false }
+        }
+    }
     enum Screen: Equatable { case keys, moving(Key, String), editing(Key, over: String?), settings, unreadable }
     /// With `more`, the first line is shown large.
     struct Note: Equatable { var text = "", more: String?, isBad = false, canUndo = false }
@@ -13,7 +18,8 @@ final class Tuck {
     private(set) var letters = Key.names
     private(set) var note = Note()
     private(set) var copied: Key?
-    private(set) var isRecording = false
+    /// While it waits for the new keys, the old ones are let go, so that they can be pressed too.
+    private(set) var isRecording = false { didSet { if isRecording != oldValue { Hotkeys.listen(to: isRecording ? nil : Place.shortcut(settings)) } } }
     private(set) var missing = 0
     private(set) var settings = Settings.now
     private(set) var draft = ""
@@ -114,6 +120,7 @@ final class Tuck {
 
     func save() {
         guard case .editing(let key, let over) = screen, !draft.tidy.isEmpty else { return }
+        look()
         if let same = Key.all.first(where: { $0 != key && held[$0.index] == .text(draft.tidy) }) {
             note = Note(text: "This text is already on \(name(same)).", isBad: true)
             return changed()
@@ -167,9 +174,13 @@ final class Tuck {
         look()
     }
 
+    /// The panel went away.
+    func closed() { isRecording = false }
+
     // MARK: Settings
 
     func toggleSettings() {
+        guard !isUnfinished else { note = Note(text: "Save this text or cancel it first.", isBad: true); return changed() }
         let isOpen = screen == .settings
         home()
         guard !isOpen else { return }
@@ -181,16 +192,16 @@ final class Tuck {
     func record() {
         isRecording.toggle()
         note = Note()
-        Hotkeys.listen(to: isRecording ? nil : Place.shortcut(settings))
         changed()
     }
 
     func record(_ new: Shortcut?) {
         isRecording = false
-        defer { Hotkeys.listen(to: Place.shortcut(settings)); changed() }
+        defer { changed() }
         guard let new, new != shortcut else { return }
         guard !isTaken(new) else { note = Note(text: "\(new.name) is used by another app, so \(shortcut.name) stays.", isBad: true); return }
         change { $0.shortcut = new }
+        Hotkeys.listen(to: Place.shortcut(settings))
     }
 
     /// Tuck lets go of its own shortcut first, which would look like another app's.

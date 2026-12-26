@@ -8,6 +8,9 @@ struct Shortcut: Codable, Equatable {
     /// Such as ⌥T, with the letter that the keyboard in use shows there.
     var name: String { "\(held & controlKey != 0 ? "⌃" : "")\(held & optionKey != 0 ? "⌥" : "")\(held & shiftKey != 0 ? "⇧" : "")\(held & cmdKey != 0 ? "⌘" : "")\(Letters.name(code))" }
 
+    /// Without ⌃, ⌥ or ⌘ only a function key makes sense, as every other key is for typing.
+    var isUsable: Bool { 0...127 ~= code && held & ~(cmdKey | shiftKey | optionKey | controlKey) == 0 && (held & ~shiftKey != 0 || Letters.functions.contains(code)) }
+
     /// The character it would type if Tuck didn't take it.
     var types: String? {
         guard held & (cmdKey | controlKey) == 0, let text = Letters.typed(code, held: held), !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value > 32 }) else { return nil }
@@ -29,11 +32,12 @@ struct Shortcut: Codable, Equatable {
 
 /// What the keys of the keyboard in use show. Their place decides which key is which, their letter is only for reading.
 enum Letters {
-    static func on(_ key: Key) -> String {
-        let plain = typed(key.code, held: 0) ?? "", shifted = typed(key.code, held: shiftKey) ?? ""
-        let digits = key.index < 5 && plain.first?.isNumber != true && shifted.first?.isNumber == true
-        let letter = digits ? shifted : plain
-        return letter.isEmpty ? key.name : letter.uppercased()
+    static func on(_ key: Key) -> String { printed(key.code) ?? key.name }
+
+    /// A keyboard prints the large letter, which only the layout knows: in Turkish i and ı have two. It prints a digit also where that needs ⇧, as in French.
+    private static func printed(_ code: Int) -> String? {
+        guard let plain = typed(code, held: 0), let shifted = typed(code, held: shiftKey), !plain.isEmpty else { return nil }
+        return shifted.first?.isUppercase == true || shifted.first?.isNumber == true && plain.first?.isNumber != true ? shifted : plain.uppercased()
     }
 
     static let functions = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
@@ -42,8 +46,7 @@ enum Letters {
         let others = [kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓"]
         if let number = functions.firstIndex(of: code) { return "F\(number + 1)" }
         if let name = others[code] { return name }
-        if let key = Key(code: code) { return on(key) }
-        return typed(code, held: 0)?.uppercased() ?? "key \(code)"
+        return printed(code) ?? Key(code: code)?.name ?? "key \(code)"
     }
 
     /// The layout in use, or the last one with Latin letters when that has none.

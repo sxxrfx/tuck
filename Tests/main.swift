@@ -26,6 +26,7 @@ func json(_ texts: [String]) -> String { String(decoding: try! JSONEncoder().enc
 check("one line loses the spaces around it", "  me@example.com \n".tidy == "me@example.com")
 check("several lines keep their indentation", "\n\n    if a {\n    }\n\n".tidy == "    if a {\n    }")
 check("nothing but space is no text", " \n\t ".tidy == "")
+check("a space that carries an accent is part of the text", "caf\u{e9} \u{301} ".tidy.isExactly("caf\u{e9} \u{301}") && "\u{a0}\u{308}".tidy.isExactly("\u{a0}\u{308}"))
 check("a link is shown without its beginning", "https://www.example.com/a".plain == "example.com/a")
 check("a long text is cut for its name", String(repeating: "a", count: 99).brief(60).count == 61)
 
@@ -103,6 +104,9 @@ do {
     try s.put("three", on: g, over: nil); _ = try s.undo(); _ = try s.undo()
     check("a deleted text comes back", try s.read(q) == "one")
 
+    s = try ended(2, ".done") { s in try s.put("one", on: q, over: nil); _ = try s.undo(); try s.put("two", on: w, over: nil); unlink(s.path(w)) }
+    check("a new change that was never made doesn’t end what can be made again", try s.undo(redo: true)?.keys == ["Q"] && s.undo(redo: true)?.keys == nil && s.read(w) == nil)
+
     s = try ended(1, ".undone") { s in try s.put("one", on: q, over: nil); try s.move(q, to: w, seen: "one", there: nil); _ = try s.undo(); _ = try s.undo() }
     check("nothing is left to take back", try s.undo() == nil && s.read(q) == nil && s.read(w) == nil)
     check("and redo makes both again, in their order", try s.undo(redo: true)?.keys == ["Q"] && s.undo(redo: true)?.keys == ["Q", "W"] && s.read(w) == "one")
@@ -119,6 +123,17 @@ do {
     for name in Files.list(records) { var times = [timeval(tv_sec: time(nil) - 90_000, tv_usec: 0), timeval(tv_sec: time(nil) - 90_000, tv_usec: 0)]; utimes("\(records)/\(name)", &times) }
     check("a day later there is nothing to undo", try s.undo() == nil && Files.list(records).isEmpty)
     check("and the text is still there", try s.read(key("Q")) == "one")
+}
+
+// Files in the folder for undo that aren't Tuck's
+do {
+    let s = fresh()
+    try s.put("one", on: key("Q"), over: nil); _ = try s.undo()
+    for name in [".DS_Store", "999999999", "999999999.done"] { try Data().write(to: URL(fileURLWithPath: "\(s.home)/undo/\(name)")) }
+    unlink(s.home + "/undo/999999999.done")
+    check("a file of Finder doesn’t stop redo", try s.undo(redo: true)?.keys == ["Q"] && s.read(key("Q")) == "one")
+    try s.put("two", on: key("W"), over: nil)
+    check("nor does a number stop the next change", try s.undo()?.keys == ["W"] && access(s.home + "/undo/.DS_Store", F_OK) == 0)
 }
 
 // Files that people or programs changed
@@ -149,6 +164,12 @@ do {
     let many = fresh(old: json((1...23).map { "text \($0)" }))
     check("more than twenty: the rest is counted", try many.open() == Store.Arrival(brought: 20, left: 3) && many.missing() == ["text 21", "text 22", "text 23"])
     check("and stays in the old file while no key is free", try many.bringOver() == Store.Arrival(brought: 0, left: 3))
+    let odd = fresh(old: json(["a \u{301}", "\u{a0}\u{308}", "third"]))
+    check("a text that ends in a space with an accent arrives whole", try odd.open()?.brought == 3 && zip(texts(odd), ["a \u{301}", "\u{a0}\u{308}", "third"]).allSatisfy { $0?.isExactly($1) == true })
+    let half = fresh(old: json(["one", "two"]))
+    _ = try half.open(ignoringOld: true)
+    try Data([0xff, 0xfe]).write(to: URL(fileURLWithPath: half.path(key("1"))))
+    check("a file that can’t be read doesn’t stop the others from being brought", (try? half.bringOver()) == Store.Arrival(brought: 2, left: 0) && (try? half.read(key("3"))) == "two")
     let double = fresh(old: json(["a", " a ", "", "b"]))
     check("doubles and empty entries take no key", try double.open() == Store.Arrival(brought: 2, left: 0) && texts(double).compactMap { $0 } == ["a", "b"])
     check("no old file means empty keys", try fresh().open() == Store.Arrival())
@@ -176,7 +197,11 @@ do {
     var small = rlimit(rlim_cur: 1000, rlim_max: was.rlim_max); setrlimit(RLIMIT_FSIZE, &small)
     let long = String(repeating: "x", count: 5000)
     check("a write that fails halfway is an error", code { try full.put(long, on: key("Q"), over: "one") } == "disk" && code { try full.put(long, on: key("W"), over: nil) } == "disk")
+    try full.put("two", on: key("E"), over: nil); _ = try full.undo()
+    check("and a third time", code { try full.put(long, on: key("R"), over: nil) } == "disk")
     setrlimit(RLIMIT_FSIZE, &was)
+    check("what was taken back before can still be made again", try full.undo(redo: true)?.keys == ["E"] && full.read(key("E")) == "two")
+    _ = try full.undo()
     check("and changes nothing", texts(full).compactMap { $0 } == ["one"] && Files.list(full.home).filter { $0 == "new" }.isEmpty)
     _ = try full.undo()
     check("undo then takes back the change before it", texts(full).allSatisfy { $0 == nil })
