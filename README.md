@@ -2,114 +2,69 @@
 
 # Tuck
 
-A macOS menu bar app that saves up to 20 pieces of text, such as prompts and links. Click one to copy it.
+Twenty texts on the twenty keys under your left hand. Press ⌥T in any app, then a key, and that text is on the clipboard.
 
 | Dark | Light |
 | --- | --- |
-| <img src="assets/list-dark.png" width="368" alt="Six saved entries in dark mode"> | <img src="assets/list-light.png" width="368" alt="Six saved entries in light mode"> |
+| <img src="assets/panel-dark.png" width="420" alt="The panel in dark mode: twenty keys, fourteen with a text"> | <img src="assets/panel-light.png" width="420" alt="The panel in light mode"> |
 
-## Download
+Version 2 is not released yet. [Releases](https://github.com/sxxrfx/tuck/releases) has the first version, a list in the menu bar, and [its page](https://github.com/sxxrfx/tuck/tree/v1.0#download) says how to install it. To try this one, build it as described below.
 
-[Download Tuck.zip](https://github.com/sxxrfx/tuck/releases/latest/download/Tuck.zip) or see [all releases](https://github.com/sxxrfx/tuck/releases).
-
-Needs macOS 26 or later. The app is built for Apple silicon and Intel. It has only been run on macOS 27.3 on Apple silicon.
-
-1. Unzip it and move Tuck to Applications.
-2. Run this in Terminal, then open Tuck:
-
-   ```sh
-   sudo xattr -dr com.apple.quarantine /Applications/Tuck.app
-   ```
-
-macOS blocks Tuck otherwise, because it is not notarized by Apple. The command removes the mark macOS puts on downloaded apps, from Tuck only. It skips Apple's check of the app, so use it only on a copy from this page.
-
-To do it without Terminal, open Tuck once, then go to System Settings > Privacy & Security, scroll down and click Open Anyway.
-
-Tuck has no Dock icon. Look for the pocket in the menu bar.
+It needs macOS 26 or later and has only been run on macOS 27.4 on Apple silicon.
 
 ## Use
 
-### Copy
-
-Click the menu bar icon, then click an entry. The panel closes and the app you were using stays in front.
-
-<img src="assets/copy.gif" width="368" alt="Clicking an entry to copy it">
-
-### New
-
-Click +, type or paste, and press Return. New entries go on top.
-
-<img src="assets/new.gif" width="368" alt="Adding an entry">
-
-### Delete
-
-Click the trash, click the entries to delete, then click the checkmark. ⌘Z brings a deleted entry back until you quit.
-
-<img src="assets/delete.gif" width="368" alt="Deleting an entry and undoing it">
-
-### Keyboard
-
-With the panel open:
-
-<img src="assets/keys.gif" width="368" alt="Selecting an entry with the arrow keys and copying it">
-
-| Key | Action |
+| | |
 | --- | --- |
-| ↑ ↓ | Select an entry |
-| Return | Copy the selected entry, or delete it in delete mode |
-| ⌘N | New |
-| ⌘⌫ | Delete the selected entry |
-| ⌘Z | Undo a delete |
-| ⌘W | Close |
-| Esc | Leave delete mode, or close |
+| ⌥T | Open the panel, or close it |
+| A key, or a click | Copy its text. The panel closes and the app you were using stays in front |
+| An empty key | Write a text for it. It starts with what you copied, if macOS allows Tuck to read that without asking you |
+| ⇧ and a key, the pencil, or a right click | Change the text, move it to another key, or delete it |
+| Drag a key to another | Move the text. If there is one already, the two swap |
+| ⌘Z, ⇧⌘Z | Undo and redo, for a day, also after closing |
+| Arrows or Tab, then Return | The same without knowing the keys |
+| ⌘, | Settings: another shortcut, opening at login, a pocket in the menu bar, Quit |
+| Esc, ⌘W, or a click outside | Close |
 
-While writing an entry:
+While you write a text, Return saves it, ⇧Return starts a new line and Esc cancels.
 
-| Key | Action |
-| --- | --- |
-| Return | Save |
-| Shift-Return | New line |
-| Esc | Cancel |
+The place of a key counts. On a French or Turkish keyboard the same twenty places show the letters printed there.
 
-## Features
+## Your texts
 
-- Holds 20 entries. At 20, + turns off until you delete one.
-- Saving text that is already there moves it to the top.
-- Spaces and blank lines at the start and end of an entry are removed.
-- Long entries show on one line. Hover over one to see more of it.
-- An unfinished entry stays if you close the panel, until you quit.
-- Click outside the panel to close it.
-- Right-click the icon for Launch at Login and Quit.
-- Follows the system light or dark appearance.
+Each text is a plain file in `~/Library/Application Support/Tuck 2/keys`, such as `Q.txt`. Only your macOS account can read the folder. The files are not encrypted, so don't keep passwords in them. Tuck makes no network connections.
 
-| Empty | Full |
-| --- | --- |
-| <img src="assets/empty-dark.png" width="368" alt="The empty panel"> | <img src="assets/full.png" width="368" alt="The panel with 20 entries"> |
+Every copy carries the mark that password apps use, and clipboard managers that respect it won't keep the text.
 
-## Data
+At the first start Tuck copies the texts of the first version from `~/Library/Application Support/Tuck/entries.json`, in the same order. It only reads that file.
 
-Entries are saved in `~/Library/Application Support/Tuck/entries.json`, which only your macOS account can read. The file is not encrypted, so don't save passwords in it. Tuck makes no network connections.
+To uninstall, switch off "Open when you log in", quit Tuck in Settings, and delete the app and `~/Library/Application Support/Tuck 2`.
 
-## Uninstall
+## Command line
 
-Quit Tuck, then delete it from Applications. To delete your entries too, delete `~/Library/Application Support/Tuck`.
+The app is also a command line tool that answers in JSON:
+
+```sh
+alias tuck="'/Applications/Tuck 2.app/Contents/MacOS/tuck'"
+tuck copy Q
+tuck put W "Thanks, I'll take a look today."
+pbpaste | tuck put E -
+tuck state
+tuck help
+```
 
 ## Build
 
 Needs the Xcode command line tools with Swift 6.2 or later.
 
 ```sh
-scripts/build.sh            # build/Tuck.app
-scripts/build.sh --install  # build, copy to Applications and open
-scripts/build.sh --zip      # build/Tuck.zip for Apple silicon and Intel
-scripts/test.sh             # run the tests
+scripts/build.sh                        # build/Tuck 2.app for Apple silicon
+ARCHS="arm64 x86_64" scripts/build.sh   # for Intel too, not tried on one
+scripts/test.sh                         # the tests for saving
+swift scripts/icon.swift                # draws the icon again from assets/icon.svg
 ```
 
-To run it with separate entries and a separate clipboard:
-
-```sh
-TUCK_DEMO_DIR=/tmp/tuck build/Tuck.app/Contents/MacOS/Tuck
-```
+[docs/DECISIONS.md](docs/DECISIONS.md) says why it is built this way. `.claude/skills` has two checks that drive the real app: `verify-tuck` for every feature and `verify-saving` for the promise that no text is lost.
 
 ## License
 
