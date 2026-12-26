@@ -63,7 +63,7 @@ Each guard in the code has a switch in the model. With the switch off the model 
 
 ## What this covers
 
-Confirmed to describe the code at commit `COMMIT`. Move that forward only after you have read the difference and found that the model still fits it: `git diff COMMIT -- Sources/Core`. The pstack skill `/maintain-formal-verification-skill` helps with that.
+Confirmed to describe the code at commit `843e8a7`. Move that forward only after you have read the difference and found that the model still fits it: `git diff 843e8a7 -- Sources/Core`. The pstack skill `/maintain-formal-verification-skill` helps with that.
 
 | Check | Covers |
 |---|---|
