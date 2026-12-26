@@ -57,21 +57,34 @@ final class Store {
         _ = try open()
         return try locked {
             forgetOldRecords()
-            let (from, to) = redo ? (".undone", ".done") : (".done", ".undone")
-            let names = Files.list(records).filter { $0.hasSuffix(from) }
+            finishMarks(redo)
+            let names = Files.list(records).filter { $0.hasSuffix(redo ? ".undone" : ".done") }
             for name in redo ? names : names.reversed() {
-                guard let data = try? Files.read("\(records)/\(name)")?.data(using: .utf8), let record = try? JSONDecoder().decode(Change.self, from: data) else { continue }
+                guard let record = record(name) else { continue }
                 let change = redo ? record : record.reversed
-                let marked = { rename("\(self.records)/\(name)", "\(self.records)/\(name.dropLast(from.count))\(to)") }
-                if try holds(change.after, on: change.keys) { _ = marked(); continue } // Tuck was closed between the change and its mark.
+                if try holds(change.after, on: change.keys) { mark(name, done: redo); continue } // Tuck was closed before it made the change.
                 guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
                 try perform(change)
-                _ = marked()
+                mark(name, done: redo)
                 Files.settle(records)
                 return change
             }
             return nil
         }
+    }
+
+    /// Tuck may have been closed between taking a change back, or making it again, and marking that.
+    private func finishMarks(_ redo: Bool) {
+        let names = Files.list(records)
+        guard let name = redo ? names.last(where: { $0.hasSuffix(".done") }) : names.first(where: { $0.hasSuffix(".undone") }), let record = record(name),
+              (try? holds(redo ? record.before : record.after, on: record.keys)) == true else { return }
+        mark(name, done: !redo)
+    }
+    private func record(_ name: String) -> Change? {
+        (try? Files.read("\(records)/\(name)")).flatMap { try? JSONDecoder().decode(Change.self, from: Data($0.utf8)) }
+    }
+    private func mark(_ name: String, done: Bool) {
+        rename("\(records)/\(name)", "\(records)/\(name.prefix(9))\(done ? ".done" : ".undone")")
     }
 
     private func make(_ change: Change) throws {
