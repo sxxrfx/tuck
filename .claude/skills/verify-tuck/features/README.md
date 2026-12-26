@@ -5,7 +5,7 @@ One file for each feature, and one function of the same name in `../features.py`
 ## Every day
 
 - [Open and close](open-and-close.md): ⌥T opens the panel in any app and closes it again. Esc and ⌘W close it too.
-- [Copy a text](copy-a-text.md): Press a key and its whole text is on the clipboard. The key turns green and the panel closes by itself.
+- [Copy a text](copy-a-text.md): Press a key and its whole text is on the clipboard. The key lights up and the panel closes by itself.
 - [A quick hand](quick-hand.md): ⌥T and a key pressed so fast that the window isn't there yet. The key still copies and types nothing in the app in front.
 - [In front of other apps](in-front.md): The panel takes the keyboard while the app in front stays in front, and gives it back as soon as a text is copied.
 - [See the whole text](see-the-whole-text.md): Texts of any length and script. A key shows the first lines, and pointing at it shows more below.

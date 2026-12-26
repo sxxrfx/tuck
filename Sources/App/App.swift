@@ -169,7 +169,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         restLater(Place.patience)
     }
 
-    /// The text is copied. The keyboard goes back to the app in front at once, so ⌘V works there while the key is still green.
+    /// The text is copied. The keyboard goes back to the app in front at once, so ⌘V works there while the key is still lit.
     private func leave(after seconds: Double) {
         Hotkeys.release()
         if isKeyWindow {

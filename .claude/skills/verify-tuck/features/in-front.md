@@ -6,7 +6,7 @@ The panel takes the keyboard while the app in front stays in front, and gives it
 
 - `front-keys`: real keys reach the panel.
 - `front-app`: the app in front doesn't change.
-- `front-back`: the keyboard is back while the key is still green, so ⌘V works at once.
+- `front-back`: the keyboard is back while the key is still lit, so ⌘V works at once.
 
 ## How to get to it (user POV)
 

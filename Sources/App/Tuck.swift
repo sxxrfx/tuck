@@ -5,7 +5,8 @@ import ServiceManagement
 final class Tuck {
     enum Held: Equatable { case empty, text(String), unreadable }
     enum Screen: Equatable { case keys, moving(Key, String), editing(Key, over: String?), settings, unreadable }
-    struct Note: Equatable { var text = "", isBad = false, canUndo = false }
+    /// With `more`, the first line is shown large.
+    struct Note: Equatable { var text = "", more: String?, isBad = false, canUndo = false }
 
     private(set) var screen = Screen.keys
     private(set) var held = [Held](repeating: .empty, count: Key.all.count)
@@ -57,12 +58,9 @@ final class Tuck {
     }
 
     private func welcome(_ arrival: Store.Arrival) {
-        note.text = switch (arrival.brought, arrival.left) {
-        case (0, _): "Press a key to put a text on it. \(shortcut.name) opens this in any app."
-        case (1, _): "Your text from the old Tuck is here."
-        case (let count, 0): "Your \(count) texts from the old Tuck are here, in the same order."
-        case (let count, let left): "\(count) texts from the old Tuck are here. \(left) more found no free key and are still in its file."
-        }
+        guard arrival.brought > 0 else { return }
+        note.text = arrival.brought == 1 ? "Your text from the old Tuck is here." : "Your \(arrival.brought) texts from the old Tuck are here."
+        note.more = arrival.left > 0 ? "\(arrival.left) more found no free key and are still in its file." : "In the same order. \(shortcut.name) opens this in any app."
     }
 
     // MARK: Keys

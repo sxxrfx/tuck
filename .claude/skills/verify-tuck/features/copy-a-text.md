@@ -1,6 +1,6 @@
 # Copy a text
 
-Press a key and its whole text is on the clipboard. The key turns green and the panel closes by itself.
+Press a key and its whole text is on the clipboard. The key lights up and the panel closes by itself.
 
 ## Sub-features
 
@@ -23,7 +23,7 @@ Preconditions: the 14 made-up texts.
 - **Key.** `tuck open`, `tuck press q`. The answer has `"copied": "Q"`, and `c.clipboard()` has the text.
 - **Closing.** Within a second `tuck window` says `"open": false`.
 - **Click.** `tuck open`, `tuck click 3`. Every line of the text is there.
-- **Proof.** `copied.png` shows the green key.
+- **Proof.** `copied.png` shows the lit key.
 
 ## Gotchas
 

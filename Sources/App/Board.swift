@@ -9,15 +9,16 @@ struct Part {
     var isKey: Bool { if case .key = look { true } else { false } }
 }
 
-/// The colours of the design, for a light and a dark screen.
+/// The colours of the design: calm beside other work, and cream all over while there is no text yet. Every text on them has a contrast of 4.8 to 1 or more.
 struct Paint {
-    let body, cap, line, well, key, soft, go, onGo, bad, knob, off: NSColor
-    static let light = Paint(0xd3dadf, 0xfbfcfd, 0xb3bec6, 0xc5ced4, 0x14202a, 0x44535e, 0x0a6b5a, 0xffffff, 0xb3261e, 0xffffff, 0xb3bec6)
-    static let dark = Paint(0x171c20, 0x2c343b, 0x0b0e10, 0x101417, 0xeef3f6, 0xa3b0b9, 0x6fd9bf, 0x06231c, 0xff9a8f, 0xeef3f6, 0x4a545c)
+    let body, cap, well, key, soft, go, onGo, bad, off: NSColor
+    static let light = Paint(0xf4f2ec, 0xffffff, 0xe5e1d6, 0x0b0d12, 0x57544b, 0xbf3f0a, 0xfff3e2, 0xb81d0c, 0x8c8778)
+    static let dark = Paint(0x13161f, 0x262b38, 0x07080b, 0xf5f6f8, 0xaab0be, 0xfff3e2, 0x191412, 0xff9a8f, 0x687087)
+    static let cream = Paint(0xfff3e2, 0xffffff, 0xf0e2cd, 0x191412, 0x5e4e40, 0xbf3f0a, 0xfff3e2, 0xb81d0c, 0x8c7a66)
 
     private init(_ colors: Int...) {
         let c = colors.map { NSColor(srgbRed: CGFloat($0 >> 16) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
-        (body, cap, line, well, key, soft, go, onGo, bad, knob, off) = (c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10])
+        (body, cap, well, key, soft, go, onGo, bad, off) = (c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8])
     }
 }
 
@@ -49,7 +50,8 @@ final class Board: NSView, NSTextViewDelegate {
 
     // MARK: What is on it
 
-    private var paint: Paint { effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light }
+    private var isEmpty: Bool { tuck.held.allSatisfy { $0 == .empty } }
+    private var paint: Paint { tuck.screen == .keys && (isEmpty || tuck.note.more != nil) ? .cream : effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light }
 
     func refresh() {
         if shown != tuck.screen { (focus, hover, drag) = (nil, nil, nil) }
@@ -89,8 +91,11 @@ final class Board: NSView, NSTextViewDelegate {
         var buttons: [Part] = []
         if case .moving = tuck.screen { buttons = [button("Cancel", right: 588) { [tuck] in tuck.home() }] }
         else if tuck.note.canUndo { buttons = [button("Undo", right: 588) { [tuck] in tuck.undo() }] }
-        let isEmpty = tuck.held.allSatisfy { $0 == .empty }, pointed = tuck.note.text.isEmpty && tuck.screen == .keys ? pointedText : nil
-        let line = pointed ?? (tuck.note.text.isEmpty ? (isEmpty ? "Press a key to put a text on it." : "Hold ⇧ and press a key to change it.") : tuck.note.text)
+        let note = tuck.note.text.isEmpty && isEmpty ? Tuck.Note(text: "Press a key to put a text on it.", more: "\(tuck.shortcut.name) opens this in any app.") : tuck.note
+        if let more = note.more, tuck.screen == .keys {
+            return [Part(name: note.text, look: .words(paint.key, size: 26, line: 30), frame: NSRect(x: 17, y: 342, width: 570, height: 30)), Part(name: more, look: .words(paint.soft), frame: NSRect(x: 18, y: 372, width: 570, height: 17)), gear]
+        }
+        let line = note.text.isEmpty ? (tuck.screen == .keys ? pointedText : nil) ?? "Hold ⇧ and press a key to change it." : note.text
         return [words(line, x: 18, right: (buttons.first?.frame.minX ?? 596) - 8, isBad: tuck.note.isBad)] + buttons + [gear]
     }
 
@@ -125,7 +130,7 @@ final class Board: NSView, NSTextViewDelegate {
             parts.append(Part(name: "", look: .rule, frame: NSRect(x: 20, y: y, width: 600, height: 1)))
             let side = controls(y + 24), width = (side.map(\.frame.minX).min() ?? 620) - 36
             parts.append(Part(name: title, look: .words(paint.key, line: 18), frame: NSRect(x: 20, y: y + (detail.isEmpty ? 15 : 7), width: width, height: 18)))
-            if !detail.isEmpty { parts.append(Part(name: detail, look: .words(isBad ? paint.bad : paint.soft, size: 12, line: 16), frame: NSRect(x: 20, y: y + 25, width: width, height: 16))) }
+            if !detail.isEmpty { parts.append(Part(name: detail, look: .words(isBad ? paint.bad : paint.soft, line: 16), frame: NSRect(x: 20, y: y + 25, width: width, height: 16))) }
             parts += side
             y += 48
         }
@@ -187,7 +192,7 @@ final class Board: NSView, NSTextViewDelegate {
 
     private func drawAll() {
         let paint = paint
-        round(bounds, 18, paint.body)
+        round(bounds, 20, paint.body)
         for part in parts where drag.map({ part.isKey && part.frame == frame($0.key) }) != true { draw(part, paint) }
         if let drag, let part = parts.first(where: { $0.isKey && $0.frame == frame(drag.key) }) {
             let lift = NSAffineTransform()
@@ -202,15 +207,18 @@ final class Board: NSView, NSTextViewDelegate {
         switch part.look {
         case .key(let key):
             let text = text(key), isFrom = if case .moving(key, _) = tuck.screen { true } else { false }
-            let isGreen = tuck.copied == key || isFrom, isEmpty = tuck.held[key.index] == .empty, isLow = isPressed || tuck.copied == key
-            let face = isLow ? frame.offsetBy(dx: 0, dy: 2) : frame
-            if !isEmpty, !isLow { round(frame.offsetBy(dx: 0, dy: 2), 9, paint.line) }
-            round(face, 9, isGreen ? paint.go : isEmpty ? paint.well : paint.cap)
-            let ink = isGreen ? paint.onGo : isEmpty ? paint.soft : paint.key, soft = isGreen ? paint.onGo : isHover || focus == part.name ? paint.key : paint.soft
+            let isLit = tuck.copied == key || isFrom, isEmpty = tuck.held[key.index] == .empty, isLow = isPressed || tuck.copied == key
+            let face = isLow ? frame.offsetBy(dx: 0, dy: 1) : frame
+            round(face, 10, isLit ? paint.go : isEmpty ? paint.well : paint.cap)
+            let ink = isLit ? paint.onGo : isEmpty ? paint.soft : paint.key, soft = isLit ? paint.onGo : isHover || focus == part.name ? paint.key : paint.soft
+            if self.isEmpty {
+                write(letter(key), NSRect(x: face.minX + 9, y: face.minY + 6, width: 96, height: 64), 60, 64, isHover || focus == part.name ? paint.go : paint.key, isBold: true)
+                break
+            }
             write(letter(key), NSRect(x: face.minX + 9, y: face.minY + 7, width: 70, height: 15), 13, 15, ink, isBold: true)
             let line = text ?? (tuck.held[key.index] == .unreadable ? "Can’t be read" : isHover || focus == part.name ? "Add a text" : "")
-            write(line.plain.prefix(160).replacingOccurrences(of: "@", with: "@\u{200b}"), NSRect(x: face.minX + 9, y: face.minY + 24, width: 90, height: 45), 12, 15, tuck.held[key.index] == .unreadable ? paint.bad : soft)
-            if let drag, drag.key != key, frame.contains(drag.now) { ring(face, 9, paint.go) }
+            write(line.plain.prefix(160).replacingOccurrences(of: "@", with: "@\u{200b}"), NSRect(x: face.minX + 9, y: face.minY + 24, width: 92, height: 45), 13, 15, tuck.held[key.index] == .unreadable ? paint.bad : soft)
+            if let drag, drag.key != key, frame.contains(drag.now) { ring(face, 10, paint.go) }
         case .pencil(let key):
             let over = hover == part.name || hover == parts.first { if case .key(key) = $0.look { true } else { false } }?.name
             guard over || isShift || focus == part.name else { return }
@@ -219,7 +227,6 @@ final class Board: NSView, NSTextViewDelegate {
             Glyph.pencil.draw(in: frame, ink)
         case .button(let isMain, let isBad):
             let face = isPressed ? frame.offsetBy(dx: 0, dy: 1) : frame
-            if !isMain, !isPressed { round(frame.offsetBy(dx: 0, dy: 1), 8, paint.line) }
             round(face, 8, isMain ? paint.go : paint.cap)
             write(part.name, face.insetBy(dx: 0, dy: 6.5), 13, 17, isMain ? paint.onGo : isBad ? paint.bad : paint.key, .center)
         case .gear:
@@ -227,19 +234,18 @@ final class Board: NSView, NSTextViewDelegate {
             Glyph.gear.draw(in: frame, isHover ? paint.key : paint.soft)
         case .toggle(let isOn):
             round(frame, 12, isOn ? paint.go : paint.off)
-            round(NSRect(x: frame.minX + (isOn ? 19 : 3), y: frame.minY + 3, width: 18, height: 18), 9, isOn ? paint.onGo : paint.knob)
+            round(NSRect(x: frame.minX + (isOn ? 19 : 3), y: frame.minY + 3, width: 18, height: 18), 9, isOn ? paint.onGo : .white)
         case .words(let color, let size, let line, let isBold): write(part.name, frame, size, line, color, isBold: isBold)
         case .sample(let letter, let text):
             let isKey = !letter.isEmpty
-            round(frame.offsetBy(dx: 0, dy: isKey ? 2 : 1), isKey ? 9 : 6, paint.line)
-            round(frame, isKey ? 9 : 6, paint.cap)
+            round(frame, isKey ? 10 : 6, paint.cap)
             if isKey {
                 write(letter, NSRect(x: frame.minX + 9, y: frame.minY + 7, width: 70, height: 15), 13, 15, paint.key, isBold: true)
-                write(text, NSRect(x: frame.minX + 9, y: frame.minY + 24, width: 90, height: 15), 12, 15, paint.soft)
+                write(text, NSRect(x: frame.minX + 9, y: frame.minY + 24, width: 92, height: 15), 13, 15, paint.soft)
             } else { write(text, frame.insetBy(dx: 0, dy: 3.5), 13, 17, paint.key, .center, isBold: true) }
         case .rule: paint.well.setFill(); frame.fill()
         }
-        if focus == part.name, part.act != nil { ring(frame, part.isKey ? 9 : 8, paint.go) }
+        if focus == part.name, part.act != nil { ring(frame, part.isKey ? 10 : 8, paint.go) }
     }
 
     private func round(_ frame: NSRect, _ radius: CGFloat, _ color: NSColor) {
@@ -254,9 +260,9 @@ final class Board: NSView, NSTextViewDelegate {
     }
     private func write(_ text: String, _ frame: NSRect, _ size: CGFloat, _ line: CGFloat, _ color: NSColor, _ side: NSTextAlignment = .natural, isBold: Bool = false) {
         guard !text.isEmpty else { return }
-        let style = NSMutableParagraphStyle(), font = NSFont.systemFont(ofSize: size, weight: isBold ? .semibold : .regular)
+        let style = NSMutableParagraphStyle(), isBig = size > 20, font = NSFont.systemFont(ofSize: size, weight: isBold && isBig ? .bold : isBold || isBig ? .semibold : .regular)
         (style.minimumLineHeight, style.maximumLineHeight, style.alignment, style.lineBreakMode) = (line, line, side, .byWordWrapping)
-        (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style, .baselineOffset: (line - font.ascender + font.descender) / 2], context: nil)
+        (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style, .kern: isBig ? size * (isBold ? -0.05 : -0.026) : 0, .baselineOffset: (line - font.ascender + font.descender) / 2], context: nil)
     }
 
     /// The next opening starts without the last one's choice.
@@ -367,7 +373,7 @@ final class Board: NSView, NSTextViewDelegate {
         let scroll = NSScrollView(frame: NSRect(x: 134, y: 14, width: 492, height: 328))
         let text = Editor(frame: NSRect(origin: .zero, size: scroll.contentSize))
         (scroll.hasVerticalScroller, scroll.autohidesScrollers, scroll.documentView, scroll.wantsLayer) = (true, true, text, true)
-        scroll.layer?.cornerRadius = 9
+        scroll.layer?.cornerRadius = 10
         (text.isVerticallyResizable, text.autoresizingMask, text.isRichText, text.allowsUndo, text.importsGraphics) = (true, .width, false, true, false)
         text.maxSize = NSSize(width: 1e7, height: 1e7)
         text.textContainerInset = NSSize(width: 9, height: 12)
