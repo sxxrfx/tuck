@@ -76,7 +76,10 @@ def quick_hand(b, me):
             c.start("-rest")
             c.clipboard("nothing yet")
             time.sleep(.4)
-            b.tool("quick", gap, 21)
+            for _ in range(8):
+                if b.tool("quick", gap, 21) == "1":
+                    break
+                c.note("macOS passed this shortcut to nobody, so it is sent again")
             end = time.time() + 1
             while c.clipboard().get("text") != TEXTS[3] and time.time() < end:
                 time.sleep(.03)

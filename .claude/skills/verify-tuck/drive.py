@@ -135,9 +135,15 @@ class Copy:
     def picture(self, name):
         self("screenshot", f"{self.dir}/{name}.png")
 
-    def post(self, code=SHORTCUT[0], flags=SHORTCUT[1], times=1):
-        self.note(f"a real key press: code {code}, held {flags}, {times} times")
-        return [float(t) for t in self.bench.tool("post", code, flags, times).split()]
+    def post(self, code=SHORTCUT[0], flags=SHORTCUT[1]):
+        self.note(f"a real key press: code {code}, held {flags}")
+        if (code, flags) != SHORTCUT:
+            return self.bench.tool("post", code, flags, 1)
+        for _ in range(8):
+            if self.bench.tool("post", code, flags, 1, "count").split()[1] == "1":
+                return
+            self.note("macOS passed this press to nobody, so it is sent again")
+        raise AssertionError("macOS passes on no key presses now")
 
     def seen(self):
         return bool(self.bench.tool("windows", self.pid))

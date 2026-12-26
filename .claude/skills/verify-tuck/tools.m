@@ -3,8 +3,8 @@
 //   use PID                    memory in KB, processor time in ms, wake-ups by timers, wake-ups by interrupts
 //   born PID                   when it started, in ms since 1970
 //   board NAME [TEXT [private]]  what a named clipboard holds, or put a text on it
-//   post CODE FLAGS TIMES      a real key press for the whole Mac
-//   quick MS CODE              F14 and a while later a key, all with ⌃⌥⇧⌘ held
+//   post CODE FLAGS TIMES [count]  a real key press for the whole Mac; count: a shortcut, prints how many macOS passed on
+//   quick MS CODE              F14 and a while later a key, all with ⌃⌥⇧⌘ held; prints 1 if macOS passed F14 on
 //   windows PID                its windows on the screen: x y width height layer number
 //   seen PID SECONDS           waits for a window on the screen, prints when it came
 //   flip PID WHAT SECONDS      sends WHAT to probe.m, prints when a window came or went
@@ -41,6 +41,18 @@ static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
     return NO;
 }
 
+// macOS loses some posted presses on a busy Mac. So the tool listens to its own shortcut too, and says how many came.
+static int came;
+static OSStatus hear(EventHandlerCallRef next, EventRef e, void *x) { came++; return noErr; }
+static void hearAlso(int code, unsigned long flags) {
+    static EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed}; EventHotKeyRef key; EventHotKeyID name = {'test', 1};
+    InstallEventHandler(GetEventDispatcherTarget(), hear, 1, &kind, 0, 0);
+    RegisterEventHotKey(code, (flags & 0x100000 ? cmdKey : 0) | (flags & 0x20000 ? shiftKey : 0) | (flags & 0x80000 ? optionKey : 0) | (flags & 0x40000 ? controlKey : 0), name, GetEventDispatcherTarget(), 0, &key);
+}
+static void rest(double ms, int enough) {
+    for (double end = now() + ms; now() < end && came < enough;) { EventRef e; if (ReceiveNextEvent(0, 0, (end - now()) / 1e3, true, &e) == noErr) { SendEventToEventTarget(e, GetEventDispatcherTarget()); ReleaseEvent(e); } }
+}
+
 static int keyboard;
 static CGEventRef went(CGEventTapProxy p, CGEventType t, CGEventRef e, void *x) {
     if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == 113) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
@@ -68,20 +80,26 @@ int main(int n, char **v) { @autoreleasepool {
         else { NSData *j = [NSJSONSerialization dataWithJSONObject:@{@"types": b.types ?: @[], @"text": [b stringForType:NSPasteboardTypeString] ?: @""} options:0 error:0]; fwrite(j.bytes, 1, j.length, stdout); }
     } else if ([what isEqual:@"post"]) {
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
-        for (int i = 0; i < (n > 4 ? atoi(v[4]) : 1); i++) for (int down = 1; down >= 0; down--) {
+        int times = n > 4 ? atoi(v[4]) : 1; BOOL counts = n > 5;
+        if (counts) hearAlso(pid, strtoul(v[3], 0, 16));
+        for (int i = 0; i < times; i++) for (int down = 1; down >= 0; down--) {
             CGEventRef e = CGEventCreateKeyboardEvent(s, pid, down); CGEventSetFlags(e, strtoul(v[3], 0, 16));
             if (down) printf("%.3f\n", now());
             CGEventPost(kCGHIDEventTap, e);
-            usleep(20000); // A press is lost when the program that posted it ends at once.
+            usleep(20000);
         }
+        fflush(stdout);
+        if (counts) { rest(1000, times); printf("%d\n", came); } else usleep(250000); // A press is lost when the program that posted it ends at once.
     } else if ([what isEqual:@"quick"]) {
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
         int keys[] = {107, atoi(v[3])};
+        hearAlso(107, 0x9e0000);
         for (int i = 0; i < 4; i++) {
             CGEventRef e = CGEventCreateKeyboardEvent(s, keys[i % 2], i < 2); CGEventSetFlags(e, i % 2 ? 0x1e0000 : 0x9e0000);
             CGEventPost(kCGHIDEventTap, e);
             usleep(i ? 20000 : pid * 1000);
         }
+        rest(1000, 1); usleep(100000); printf("%d\n", came);
     } else if ([what isEqual:@"windows"]) {
         for (NSDictionary *w in windows(pid)) printf("%d %d %d %d %d %d\n", [w[@"kCGWindowBounds"][@"X"] intValue], [w[@"kCGWindowBounds"][@"Y"] intValue], [w[@"kCGWindowBounds"][@"Width"] intValue], [w[@"kCGWindowBounds"][@"Height"] intValue], [w[@"kCGWindowLayer"] intValue], [w[@"kCGWindowNumber"] intValue]);
     } else if ([what isEqual:@"seen"]) {

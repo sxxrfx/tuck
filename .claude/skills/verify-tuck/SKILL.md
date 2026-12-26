@@ -51,6 +51,8 @@ Each feature is a function in `features.py` and is described in [features/](feat
 - `c.until(what, test)` waits for a result. Never sleep for one.
 - `c.check(what, fine)` writes yes or NO in the diary.
 
+On a busy Mac macOS lost up to a third of the posted presses, also with Tuck not running. So the press tool listens to its own shortcut, and `c.post()` sends a press again that reached nobody. A press that macOS passed on is never repeated: if Tuck misses it, the check fails.
+
 A key press can be refused without an error. So check the effect of every press, never the answer to it.
 
 While the screen is locked macOS delivers no shortcuts, shows no windows to other programs and answers nothing about names. The features that need those are then reported as not proven, and have to run again later.
