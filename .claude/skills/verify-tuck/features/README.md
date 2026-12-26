@@ -30,7 +30,7 @@ One file for each feature, and one function of the same name in `../features.py`
 
 - [Another shortcut](shortcut.md): Settings changes ⌥T to other keys, and refuses those that are taken.
 - [Settings](settings.md): Opening at login, the pocket, where the files are, and Quit.
-- [The pocket in the menu bar](pocket.md): An icon in the menu bar that opens the panel. It is off at first, as macOS needs about 20 MB for it.
+- [The pocket in the menu bar](pocket.md): An icon in the menu bar that opens the panel. It is off at first, as Tuck then needs more memory while it waits.
 - [The letters of your keyboard](letters-of-your-keyboard.md): The place of a key decides which text it is, and the panel shows the letter printed there.
 - [Light and dark](light-and-dark.md): The panel follows the look of macOS.
 

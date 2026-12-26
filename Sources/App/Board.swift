@@ -139,7 +139,7 @@ final class Board: NSView, NSTextViewDelegate {
             { [Part(name: name, look: .toggle(isOn: isOn), frame: NSRect(x: 580, y: $0 - 12, width: 40, height: 24), act: act)] }
         }
         row("Open when you log in", "", toggle("Open when you log in", Login.isOn) { [tuck] in tuck.toggleLogin() })
-        row("Pocket in the menu bar", "Tuck then needs about three times the memory while it waits", toggle("Pocket in the menu bar", tuck.settings.pocket) { [tuck] in tuck.togglePocket() })
+        row("Pocket in the menu bar", "Tuck then needs more memory while it waits", toggle("Pocket in the menu bar", tuck.settings.pocket) { [tuck] in tuck.togglePocket() })
         row("Your texts are files on this Mac", tuck.note.isBad ? "" : tuck.note.text) { middle in [button("Show in Finder", right: 620, y: middle - 15) { [tuck] in tuck.showFiles() }] }
         if tuck.missing > 0 {
             row("\(tuck.missing) \(tuck.missing == 1 ? "text" : "texts") from the old Tuck \(tuck.missing == 1 ? "isn’t" : "aren’t") on a key") { middle in [button("Bring over", right: 620, y: middle - 15) { [tuck] in tuck.bringOver() }] }

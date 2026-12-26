@@ -1,6 +1,6 @@
 # The pocket in the menu bar
 
-An icon in the menu bar that opens the panel. It is off at first, as macOS needs about 20 MB for it.
+An icon in the menu bar that opens the panel. It is off at first, as Tuck then needs more memory while it waits.
 
 ## Sub-features
 
