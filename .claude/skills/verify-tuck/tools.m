@@ -13,7 +13,7 @@
 //   copied NAME COUNT SECONDS  waits until a clipboard changed after COUNT, prints when
 //   count NAME                 how often a clipboard changed
 //   front                      the app in front
-//   ax PID [NAME]              what VoiceOver finds; with a name, presses it
+//   ax PID [NAME [bar]]        what VoiceOver finds; with a name, presses it, or only the one in the menu bar
 //   focus                      the process that has the keyboard
 //   hold CODE FLAGS            keeps a shortcut for itself until it is killed
 //   layouts                    the keyboard layouts that come with macOS
@@ -39,6 +39,12 @@ static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
     else if ([name isEqual:press] && ![value(e, CFSTR("AXRole")) isEqual:@"AXStaticText"]) { printf("%d\n", AXUIElementPerformAction(e, kAXPressAction)); return YES; }
     for (id child in value(e, CFSTR("AXChildren"))) if (walk((__bridge AXUIElementRef)child, press, depth + 1)) return YES;
     return NO;
+}
+
+static int keyboard;
+static CGEventRef went(CGEventTapProxy p, CGEventType t, CGEventRef e, void *x) {
+    if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == 90) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
+    return e;
 }
 
 int main(int n, char **v) { @autoreleasepool {
@@ -103,13 +109,20 @@ int main(int n, char **v) { @autoreleasepool {
         if (!AXIsProcessTrusted()) { printf("not allowed\n"); return 2; }
         AXUIElementRef app = AXUIElementCreateApplication(pid);
         NSMutableArray *all = [NSMutableArray arrayWithArray:value(app, CFSTR("AXWindows")) ?: @[]];
-        id bar = value(app, CFSTR("AXExtrasMenuBar")); if (bar) [all addObject:bar];
+        id bar = value(app, CFSTR("AXExtrasMenuBar"));
+        if (n > 4) [all removeAllObjects]; // The panel is called Tuck too.
+        if (bar) [all addObject:bar];
         for (id w in all) if (walk((__bridge AXUIElementRef)w, n > 3 ? @(v[3]) : nil, 0)) return 0;
         return n > 3;
     } else if ([what isEqual:@"focus"]) {
-        AXUIElementRef all = AXUIElementCreateSystemWide(); CFTypeRef e = 0; pid_t p = 0;
-        if (!AXUIElementCopyAttributeValue(all, kAXFocusedApplicationAttribute, &e) && e) AXUIElementGetPid(e, &p);
-        printf("%d\n", p);
+        // Sends ⌃⌥⇧⌘F20, which does nothing anywhere, and reads from it to which process macOS gave it. Accessibility can't say it for every app.
+        CFMachPortRef tap = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly, CGEventMaskBit(kCGEventKeyDown), went, 0);
+        if (!tap) { printf("not allowed\n"); return 2; }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(0, tap, 0), kCFRunLoopCommonModes);
+        CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
+        for (int down = 1; down >= 0; down--) { CGEventRef e = CGEventCreateKeyboardEvent(s, 90, down); CGEventSetFlags(e, 0x9e0000); CGEventPost(kCGHIDEventTap, e); }
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, false);
+        printf("%d\n", keyboard);
     } else if ([what isEqual:@"hold"]) {
         UInt32 f = strtoul(v[3], 0, 16), held = (f & 0x100000 ? cmdKey : 0) | (f & 0x20000 ? shiftKey : 0) | (f & 0x80000 ? optionKey : 0) | (f & 0x40000 ? controlKey : 0);
         EventHotKeyRef key; EventHotKeyID id = {'hold', 1};

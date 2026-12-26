@@ -3,7 +3,7 @@
 
   measure.py OLD.app [--app PATH] [--out FILE]     OLD.app is built from the tag pre-v2-2026-12-25
 
-Needs an unlocked screen, as the shortcut is pressed for real. Both stay hidden and have folders and clipboards of their own.
+While the screen is locked it measures only size, waiting and starting, as the shortcut is pressed for real. Both stay hidden and have folders and clipboards of their own.
 """
 import json, os, statistics, subprocess, sys, tempfile, shutil, threading, time
 
@@ -132,8 +132,7 @@ def rests(result, side):
 def main():
     for source, kind, name in (("tools.m", [], "tools"), ("probe.m", ["-dynamiclib"], "probe.dylib"), ("ready.c", ["-dynamiclib"], "ready.dylib")):
         subprocess.run(["clang", "-O", *(["-fobjc-arc"] if source.endswith("m") else []), "-w", *kind, f"{HERE}/{source}", *(["-framework", "AppKit", "-framework", "Carbon"] if source.endswith("m") else ["-framework", "CoreFoundation"]), "-o", f"{box}/{name}"], check=True)
-    if tool("locked")[0] == "1":
-        raise SystemExit("The screen is locked, and macOS sends no shortcuts then.")
+    locked = tool("locked")[0] == "1"
     from collections import defaultdict
     result, load = {"old": defaultdict(list), "new": defaultdict(list)}, [os.getloadavg()[0]]
     try:
@@ -143,7 +142,8 @@ def main():
         [t.start() for t in waiting]
         [t.join() for t in waiting]  # Nothing else meanwhile: macOS tells every app when another one starts.
         starts(result)
-        presses(result)
+        if not locked:
+            presses(result)
         load.append(os.getloadavg()[0])
     finally:
         for app in running:
@@ -155,6 +155,8 @@ def main():
             all_ = [x for x in result[side][name] if x is not None]
             if all_:
                 lines.append(f"{name:72} {side}  {statistics.median(all_):10.2f}   {min(all_):.2f} to {max(all_):.2f}, n={len(all_)}")
+    if locked:
+        lines.append("The screen is locked, and macOS shows no windows and sends no shortcuts then, so opening and copying were not measured.")
     print("\n".join(lines))
     if "--out" in words:
         open(option("--out", None), "w").write("\n".join(lines) + "\n")

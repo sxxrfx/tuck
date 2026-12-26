@@ -54,7 +54,12 @@ class Bench:
         return subprocess.Popen([self.exe, *words], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
     def run(self, home, *words, **more):
-        said = self.start(home, *words, **more).communicate(timeout=30)[0]
+        process = self.start(home, *words, **more)
+        try:
+            said = process.communicate(timeout=30)[0]
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return {"ok": False, "error": "hangs"}
         return json.loads(said) if said.strip() else {"ok": False, "error": "died"}
 
     def keys(self, home, old=None):

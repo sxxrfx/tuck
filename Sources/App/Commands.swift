@@ -163,7 +163,7 @@ extension Window {
             guard let data = image.representation(using: .png, properties: [:]), (try? data.write(to: URL(fileURLWithPath: path))) != nil else { return Commands.json(["ok": false, "error": "disk", "say": "The picture couldn’t be saved."]) }
         default: return Commands.json(["ok": false, "error": "usage", "say": "The app doesn’t know “\(words[0])”."])
         }
-        var state: [String: Any] = ["ok": true, "open": isVisible, "screen": tuck.screenName, "note": tuck.note.text, "names": board.parts.map(\.name).filter { !$0.isEmpty }, "on": board.parts.compactMap { if case .toggle(true) = $0.look { $0.name } else { nil } }]
+        var state: [String: Any] = ["ok": true, "open": isVisible, "keyboard": isKeyWindow, "screen": tuck.screenName, "note": tuck.note.text, "names": board.parts.map(\.name).filter { !$0.isEmpty }, "on": board.parts.compactMap { if case .toggle(true) = $0.look { $0.name } else { nil } }]
         if let focus = board.focus { state["focus"] = focus }
         if let key = tuck.copied { state["copied"] = key.name }
         if case .editing = tuck.screen, let editor = board.editor { state["draft"] = tuck.draft; state["selected"] = (editor.string as NSString).substring(with: editor.selectedRange()) }
