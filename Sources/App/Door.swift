@@ -1,14 +1,13 @@
 import Darwin
 import Foundation
 
-/// The socket through which the command line talks to the running app. It lies in Tuck's own folder, and only this user can open it.
 enum Door {
     private static var source: DispatchSourceRead?, lock: Int32 = -1
 
-    /// False when another Tuck is already behind the door.
     static func listen(_ asked: @escaping ([String], @escaping (String) -> Void) -> Void) -> Bool {
         lock = Darwin.open(Place.home + "/running", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false } // A full disk has no room for a new lock, but Tuck still copies.
+        // A full disk has no room for a new lock, but Tuck still copies.
+        guard lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
         let door = socket(AF_UNIX, SOCK_STREAM, 0)
         _ = fcntl(door, F_SETFD, FD_CLOEXEC)
         unlink(Place.home + "/door")
@@ -27,7 +26,6 @@ enum Door {
         return true
     }
 
-    /// Asks the running app. Nil when there is none.
     static func ask(_ words: [String]) -> String? {
         let line = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(line) }
@@ -47,7 +45,6 @@ enum Door {
         return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { use(socket, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
     }
 
-    /// Everything said is one line of JSON. Its end is written out, because macOS sometimes doesn't pass on that the other side stopped talking.
     private static func say(_ text: String, _ line: Int32) {
         var rest = Array((text + "\n").utf8)[...]
         while !rest.isEmpty {
@@ -64,6 +61,7 @@ enum Door {
             let got = read(line, &some, some.count)
             guard got > 0, all.count < 8_000_000 else { return nil }
             all.append(contentsOf: some[..<got])
+            // macOS sometimes doesn't pass on that the other side stopped talking, so a line's end is written out.
             if all.last == 10 { return all.dropLast() }
         }
     }

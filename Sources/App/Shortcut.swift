@@ -1,25 +1,21 @@
 import Carbon
 
-/// A key with the keys held down for it, as Carbon counts them.
 struct Shortcut: Codable, Equatable {
     var code: Int, held: Int
     static let usual = Shortcut(code: kVK_ANSI_T, held: optionKey)
 
-    /// Such as ⌥T, with the letter that the keyboard in use shows there.
     var name: String { "\(held & controlKey != 0 ? "⌃" : "")\(held & optionKey != 0 ? "⌥" : "")\(held & shiftKey != 0 ? "⇧" : "")\(held & cmdKey != 0 ? "⌘" : "")\(Letters.name(code))" }
 
-    /// Without ⌃, ⌥ or ⌘ only a function key makes sense, as every other key is for typing.
     var isUsable: Bool { 0...127 ~= code && held & ~(cmdKey | shiftKey | optionKey | controlKey) == 0 && (held & ~shiftKey != 0 || Letters.functions.contains(code)) }
 
-    /// The character it would type if Tuck didn't take it.
     var types: String? {
         guard held & (cmdKey | controlKey) == 0, let text = Letters.typed(code, held: held), !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value > 32 }) else { return nil }
         return text
     }
 
-    /// Whether macOS or another app keeps it for itself. An app that only listens to it can't be noticed.
+    /// An app that only listens to it can't be noticed.
     var isTaken: Bool {
-        let fn = code >= kVK_F5 ? Int(kEventKeyModifierFnMask) : 0 // macOS counts fn as held for the arrows and F keys.
+        let fn = code >= kVK_F5 || Letters.functions.contains(code) ? Int(kEventKeyModifierFnMask) : 0 // macOS counts fn as held for the arrows and F keys.
         var list: Unmanaged<CFArray>?
         if CopySymbolicHotKeys(&list) == noErr, let keys = list?.takeRetainedValue() as? [[String: Any]],
            keys.contains(where: { $0[kHISymbolicHotKeyEnabled] as? Bool == true && $0[kHISymbolicHotKeyCode] as? Int == code && ($0[kHISymbolicHotKeyModifiers] as? Int).map { $0 & ~fn } == held }) { return true }
@@ -30,7 +26,6 @@ struct Shortcut: Codable, Equatable {
     }
 }
 
-/// What the keys of the keyboard in use show. Their place decides which key is which, their letter is only for reading.
 enum Letters {
     static func on(_ key: Key) -> String { printed(key.code) ?? key.name }
 
@@ -49,7 +44,6 @@ enum Letters {
         return printed(code) ?? Key(code: code)?.name ?? "key \(code)"
     }
 
-    /// The layout in use, or the last one with Latin letters when that has none.
     private static var source: TISInputSource? {
         guard let test = Place.variable("TUCK_LAYOUT") else { return TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() }
         return (TISCreateInputSourceList([kTISPropertyInputSourceID: test] as CFDictionary, true)?.takeRetainedValue() as? [TISInputSource])?.first
@@ -66,23 +60,21 @@ enum Letters {
     }
 }
 
-/// The shortcut that opens Tuck, and for the moment until the panel listens itself, the keys a quick hand presses next.
 enum Hotkeys {
     enum Press { case open, key(code: Int, shift: Bool) }
     static var pressed: (Press) -> Void = { _ in }
     private static var opener: EventHotKeyRef?, caught: [EventHotKeyRef] = [], ready = false
-    private static let mine = OSType(0x5475636b) // "Tuck"
+    private static let mine = OSType(0x5475636b)
 
     static func listen(to shortcut: Shortcut?) {
         if let opener { UnregisterEventHotKey(opener) }
         opener = shortcut.flatMap { register($0.code, $0.held, id: 0) }
     }
 
-    /// Return, Esc and the arrows are caught too, so that nothing meant for Tuck reaches the app in front.
     static func `catch`(after shortcut: Shortcut) {
         guard caught.isEmpty else { return }
-        // A hundred keys take macOS 10 to 30 ms, so the likely ones come first.
         for held in shortcut.held & shiftKey != 0 ? [shortcut.held, 0, shiftKey] : [shortcut.held, 0, shiftKey, shortcut.held | shiftKey] {
+            // A hundred keys take macOS 10 to 30 ms, so the likely ones come first.
             for code in Key.codes + [kVK_Return, kVK_Escape, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow] where Shortcut(code: code, held: held) != shortcut {
                 if let key = register(code, held, id: UInt32(1 + code * 2 + (held & shiftKey != 0 && shortcut.held & shiftKey == 0 ? 1 : 0))) { caught.append(key) }
             }

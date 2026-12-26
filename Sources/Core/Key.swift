@@ -1,4 +1,3 @@
-/// One of the twenty keys. It is named after what a US keyboard prints there, so a text's file name never depends on the layout in use.
 struct Key: Hashable {
     static let names = "12345QWERTASDFGZXCVB".map(String.init)
     static let codes = [18, 19, 20, 21, 23, 12, 13, 14, 15, 17, 0, 1, 2, 3, 5, 6, 7, 8, 9, 11]

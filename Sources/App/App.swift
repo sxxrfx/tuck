@@ -1,16 +1,13 @@
 import AppKit
 import Carbon
 
-/// The app from its start to its end. It waits for its shortcut without AppKit, which only comes in when there is something to show,
-/// and some minutes after that it starts itself over to be small again.
 enum App {
     enum Wish { case toggle, open, key(code: Int, shift: Bool), ask([String], (String) -> Void) }
 
     private static var wishes: [Wish] = []
-    private static var window: Window? // There once AppKit is.
-    /// The event that the command line made up, so that ⇧ counts there too.
-    static var event: NSEvent?
-    static var isShift: Bool { (event ?? NSApp.currentEvent)?.modifierFlags.contains(.shift) == true }
+    private static var window: Window?
+    static var madeUpEvent: NSEvent?
+    static var isShift: Bool { (madeUpEvent ?? NSApp.currentEvent)?.modifierFlags.contains(.shift) == true }
 
     static func start(isBack: Bool) -> Never {
         if getenv("MallocSpaceEfficient") == nil { // Gives freed memory back to macOS. It is read when a program starts.
@@ -46,6 +43,7 @@ enum App {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        app.finishLaunching() // It gives the keyboard back to the app in front, so it must come before the panel takes it.
         glance()
         window = Window(hasPocket: settings.pocket)
         glance()
@@ -54,7 +52,6 @@ enum App {
         exit(0)
     }
 
-    /// Starts this program over in the same process. The shortcut is away for about 30 ms.
     static func over(_ words: [String]) {
         var arguments = ([Bundle.main.executablePath!] + words).map { strdup($0) } + [nil]
         execv(arguments[0], &arguments)
@@ -66,7 +63,6 @@ enum App {
         if window == nil { QuitEventLoop(GetMainEventLoop()) } else { grant() }
     }
 
-    /// What can be answered without a window.
     private static func whileWaiting(_ words: [String]) -> String? {
         switch words.first {
         case "quit": DispatchQueue.main.async { exit(0) }; return "{\"ok\":true}"
@@ -88,7 +84,6 @@ enum App {
         }
     }
 
-    /// A quick hand presses ⌥T and the key before there is a window. The text is copied at once, and the window then only shows that it was.
     private static func glance() {
         var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)), event: EventRef?
         while ReceiveNextEvent(1, &kind, 0, true, &event) == noErr, let now = event {
@@ -115,7 +110,6 @@ enum App {
     }
 }
 
-/// The window, and the pocket in the menu bar if it is wanted.
 final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
     let tuck = Tuck()
     private(set) lazy var board = Board(tuck)
@@ -139,11 +133,8 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         if hasPocket { showPocket(true) }
     }
 
-    // MARK: Coming and going
-
     override var canBecomeKey: Bool { !isLeaving && !Place.isHidden }
 
-    /// Opens it another way than with the shortcut.
     func show() { if !isVisible || isLeaving { open(byShortcut: false) } }
 
     func open(byShortcut: Bool = true, copied key: Key? = nil) {
@@ -170,7 +161,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         restLater(Place.patience)
     }
 
-    /// The text is copied. The keyboard goes back to the app in front at once, so ⌘V works there while the key is still lit.
+    /// The keyboard goes back to the app in front at once, so ⌘V works there while the key is still lit.
     private func leave(after seconds: Double) {
         Hotkeys.release()
         if isKeyWindow {
@@ -182,7 +173,6 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in if self?.isLeaving == true { self?.close() } }
     }
 
-    /// Gives the memory back, but not while something typed isn't saved, and not while the person is typing anywhere.
     private func restLater(_ seconds: Double) {
         rest?.invalidate()
         guard !tuck.settings.pocket else { return }
@@ -194,7 +184,6 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         rest?.tolerance = seconds / 10
     }
 
-    /// Another copy, the command line or a text editor may change the keys while they are shown.
     private func watch(_ on: Bool) {
         watched.forEach { $0.cancel() }
         // The folder tells of files that come and go, and each file of what is written into it.
@@ -245,8 +234,6 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         (pocket!.button!.target, pocket!.button!.action) = (self, #selector(pressPocket))
     }
     @objc private func pressPocket() { isVisible ? close() : open() }
-
-    // MARK: Keys with ⌘
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if tuck.isRecording { board.keyDown(with: event); return true }

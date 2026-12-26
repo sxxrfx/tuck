@@ -1,4 +1,3 @@
-// Draws assets/Tuck.icns from assets/icon.svg: swift scripts/icon.swift
 import AppKit
 
 let drawing = NSImage(contentsOfFile: "assets/icon.svg")!, folder = NSTemporaryDirectory() + "Tuck.iconset"

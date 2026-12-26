@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// Something that went wrong, with a word for programs and a sentence for people.
 struct Trouble: Error, Equatable {
     let code: String, say: String
 
@@ -15,7 +14,6 @@ struct Trouble: Error, Equatable {
 }
 
 enum Files {
-    /// Nil when there is no file. Throws when there is one that isn't readable text.
     static func read(_ path: String) throws -> String? {
         let file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
         guard file >= 0 else {

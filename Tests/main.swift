@@ -1,4 +1,3 @@
-// Tests of the saving core. Run with scripts/test.sh. Everything happens in a temporary folder.
 import Darwin
 import Foundation
 
@@ -22,7 +21,6 @@ func key(_ name: String) -> Key { Key(name: name)! }
 func texts(_ store: Store) -> [String?] { Key.all.map { try! store.read($0) } }
 func json(_ texts: [String]) -> String { String(decoding: try! JSONEncoder().encode(texts.map { ["id": UUID().uuidString, "text": $0] }), as: UTF8.self) }
 
-// What is kept of a text
 check("one line loses the spaces around it", "  me@example.com \n".tidy == "me@example.com")
 check("several lines keep their indentation", "\n\n    if a {\n    }\n\n".tidy == "    if a {\n    }")
 check("nothing but space is no text", " \n\t ".tidy == "")
@@ -30,7 +28,6 @@ check("a space that carries an accent is part of the text", "caf\u{e9} \u{301} "
 check("a link is shown without its beginning", "https://www.example.com/a".plain == "example.com/a")
 check("a long text is cut for its name", String(repeating: "a", count: 99).brief(60).count == 61)
 
-// Putting, changing, deleting, moving
 do {
     let s = fresh()
     try s.put("one", on: key("Q"), over: nil)
@@ -61,7 +58,6 @@ do {
     }
 }
 
-// Undo and redo
 do {
     let s = fresh()
     check("nothing to undo at first", try s.undo() == nil)
@@ -83,7 +79,6 @@ do {
     check("undo doesn't touch a text it doesn't know", code { _ = try s.undo() } == "changed" && (try! s.read(key("W"))) == "by hand")
 }
 
-// Undo and redo after Tuck was ended while the keys changed. steps.py does the same to the real program.
 do {
     let q = key("Q"), w = key("W"), g = key("G")
     func ended(_ number: Int, _ was: String, _ body: (Store) throws -> Void) rethrows -> Store {
@@ -125,7 +120,6 @@ do {
     check("and the text is still there", try s.read(key("Q")) == "one")
 }
 
-// Files in the folder for undo that aren't Tuck's
 do {
     let s = fresh()
     try s.put("one", on: key("Q"), over: nil); _ = try s.undo()
@@ -136,7 +130,6 @@ do {
     check("nor does a number stop the next change", try s.undo()?.keys == ["W"] && access(s.home + "/undo/.DS_Store", F_OK) == 0)
 }
 
-// Files that people or programs changed
 do {
     let s = fresh()
     try s.put("one", on: key("Q"), over: nil)
@@ -150,7 +143,6 @@ do {
     check("a file from an editor is tidied when read", try s.read(key("E")) == "by hand")
 }
 
-// The first Tuck's file
 do {
     let fourteen = (1...14).map { "text \($0)" }
     let s = fresh(old: json(fourteen)), before = try Data(contentsOf: URL(fileURLWithPath: s.old!))
@@ -180,7 +172,6 @@ do {
     }
 }
 
-// Two copies at once, and a write that fails
 do {
     let s = fresh()
     _ = try s.open()

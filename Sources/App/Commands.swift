@@ -1,6 +1,5 @@
 import AppKit
 
-/// The command line. What only concerns the texts works on the files, with or without the app. What concerns the window is asked of the app.
 enum Commands {
     static let help = """
     Tuck keeps twenty texts, one on each key of the left half of the keyboard: 1 to 5, Q to T, A to G, Z to B.
@@ -113,7 +112,6 @@ enum Commands {
         _ = Door.ask(["reload"])
     }
 
-    /// Reads keys such as shift+q: the key's code, what is held, and what it types.
     static func keys(_ text: String) -> (code: Int, flags: NSEvent.ModifierFlags, types: String)? {
         var parts = text.lowercased().split(separator: "+").map(String.init), flags: NSEvent.ModifierFlags = []
         guard let last = parts.popLast() else { return nil }
@@ -125,7 +123,6 @@ enum Commands {
                                               "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
         if let (code, types) = named[last] { return (code, flags, types) }
         if last.first == "f", let number = UInt32(last.dropFirst()), 1...20 ~= number { return (Letters.functions[Int(number) - 1], flags, String(UnicodeScalar(0xf703 + number)!)) }
-        // The twenty by their place, any other by what it types.
         return (Key(name: last)?.code ?? (0...50).first { Letters.typed($0, held: 0) == last }).map { ($0, flags, flags.contains(.shift) ? last.uppercased() : last) }
     }
 
@@ -143,7 +140,6 @@ extension Shortcut {
 }
 
 extension Window {
-    /// Does what the command line asks, by the same presses and clicks that a person would make, and says what the window shows then.
     func answer(_ words: [String]) -> String {
         let more = Array(words.dropFirst())
         switch words[0] {
@@ -189,8 +185,8 @@ extension Window {
         let isKey = kind == .keyDown
         guard let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: holding ?? flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
                                            characters: isKey ? types : "", charactersIgnoringModifiers: isKey ? types : "", isARepeat: false, keyCode: UInt16(isKey ? code : 56)) else { return false }
-        App.event = event
-        defer { App.event = nil }
+        App.madeUpEvent = event
+        defer { App.madeUpEvent = nil }
         if !flags.isDisjoint(with: [.command, .control]), performKeyEquivalent(with: event) { return true }
         sendEvent(event)
         return true
@@ -198,8 +194,8 @@ extension Window {
 
     private func point(_ kind: NSEvent.EventType, _ frame: NSRect) {
         guard let event = NSEvent.mouseEvent(with: kind, location: NSPoint(x: frame.midX, y: Board.size.height - frame.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
-        App.event = event
-        defer { App.event = nil }
+        App.madeUpEvent = event
+        defer { App.madeUpEvent = nil }
         kind == .mouseMoved ? board.mouseMoved(with: event) : sendEvent(event)
     }
 }

@@ -1,5 +1,4 @@
 #!/bin/zsh
-# Builds and runs the tests of the saving core.
 set -euo pipefail
 cd "${0:A:h:h}"
 mkdir -p build/made

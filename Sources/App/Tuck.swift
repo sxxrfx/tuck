@@ -1,7 +1,6 @@
 import AppKit
 import ServiceManagement
 
-/// What the panel shows and everything a person can do in it. The panel's keys, its buttons, VoiceOver and the command line all end here.
 final class Tuck {
     enum Held: Equatable {
         case empty, text(String), unreadable
@@ -10,7 +9,6 @@ final class Tuck {
         }
     }
     enum Screen: Equatable { case keys, moving(Key, String), editing(Key, over: String?), settings, unreadable }
-    /// With `more`, the first line is shown large.
     struct Note: Equatable { var text = "", more: String?, isBad = false, canUndo = false }
 
     private(set) var screen = Screen.keys
@@ -18,29 +16,22 @@ final class Tuck {
     private(set) var letters = Key.names
     private(set) var note = Note()
     private(set) var copied: Key?
-    /// While it waits for the new keys, the old ones are let go, so that they can be pressed too.
     private(set) var isRecording = false { didSet { if isRecording != oldValue { Hotkeys.listen(to: isRecording ? nil : Place.shortcut(settings)) } } }
     private(set) var missing = 0
     private(set) var settings = Settings.now
     private(set) var draft = ""
 
-    /// Called after anything changed that the panel shows.
     var changed: () -> Void = {}
-    /// Called when a text is on the clipboard, and when the panel should go.
     var isCopied: () -> Void = {}, isOver: () -> Void = {}
 
     private let store = Place.store
     var shortcut: Shortcut { settings.shortcut ?? .usual }
-    /// Whether closing would lose something that was typed.
     var isUnfinished: Bool { if case .editing(_, let over) = screen { !draft.tidy.isExactly(over ?? "") } else { false } }
 
     var screenName: String {
         switch screen { case .keys: "keys"; case .moving: "moving"; case .editing: "editing"; case .settings: "settings"; case .unreadable: "unreadable" }
     }
 
-    // MARK: Opening
-
-    /// `byShortcut` is false when the person had to find another way in, so something may be wrong with the shortcut.
     func open(byShortcut: Bool, copied key: Key?) {
         copied = key
         settings = .now
@@ -55,7 +46,6 @@ final class Tuck {
         look()
     }
 
-    /// Reads the keys again. Also called when their folder changed.
     func look() {
         held = Key.all.map { key in
             do { return try store.read(key).map(Held.text) ?? .empty } catch { return .unreadable }
@@ -69,8 +59,6 @@ final class Tuck {
         note.more = arrival.left > 0 ? "\(arrival.left) more found no free key and are still in its file." : "In the same order. \(shortcut.name) opens this in any app."
     }
 
-    // MARK: Keys
-
     func press(_ key: Key, shift: Bool = false) {
         guard copied == nil else { return }
         switch (screen, held[key.index]) {
@@ -82,7 +70,7 @@ final class Tuck {
         }
     }
 
-    /// Copies and closes. If Tuck ever pastes the text too, that starts here, once it is on the clipboard.
+    /// If Tuck ever pastes the text too, that starts here, once it is on the clipboard.
     private func copy(_ key: Key) {
         attempt {
             guard let text = try store.read(key) else { return look() }
@@ -105,7 +93,6 @@ final class Tuck {
         changed()
     }
 
-    /// The person typed.
     func type(_ text: String) {
         draft = text
         note = Note()
@@ -168,16 +155,12 @@ final class Tuck {
         }
     }
 
-    /// Back to the keys. The words of an unfinished text go.
     func home(_ new: Note = Note()) {
         (screen, note, draft, isRecording) = (.keys, new, "", false)
         look()
     }
 
-    /// The panel went away.
     func closed() { isRecording = false }
-
-    // MARK: Settings
 
     func toggleSettings() {
         guard !isUnfinished else { note = Note(text: "Save this text or cancel it first.", isBad: true); return changed() }
@@ -241,14 +224,11 @@ final class Tuck {
         if Place.test == nil { NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: store.home) } else { note = Note(text: "Finder would show \(path)"); changed() }
     }
 
-    /// The command line changed the settings.
     func reload() {
         settings = .now
         Hotkeys.listen(to: Place.shortcut(settings))
         changed()
     }
-
-    // MARK: Trouble
 
     private func attempt(_ body: () throws -> Void) {
         do { try body() } catch { complain(error) }
@@ -261,18 +241,15 @@ final class Tuck {
     private func name(_ key: Key) -> String { letters[key.index] }
 }
 
-/// What the person copied elsewhere.
 enum Copied {
     static let board = Place.clipboard.map { NSPasteboard(name: .init($0)) } ?? .general
     private static var isPrivate: Bool { board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true }
 
-    /// Whether Tuck may look without macOS asking the person first.
     static var isOpen: Bool { Place.clipboard != nil || board.accessBehavior == .alwaysAllow }
     static var isThere: Bool { !isPrivate && board.availableType(from: [.string]) != nil }
     static var text: String? { isThere ? board.string(forType: .string).map(\.tidy).flatMap { $0.isEmpty ? nil : $0 } : nil }
 }
 
-/// Opening when the person logs in. A try only pretends.
 enum Login {
     private static let pretended = Place.home + "/login"
     static var isOn: Bool { Place.test == nil ? SMAppService.mainApp.status == .enabled : access(pretended, F_OK) == 0 }

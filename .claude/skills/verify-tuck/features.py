@@ -603,7 +603,9 @@ def in_front(b, me):
         c.check("the app in front stayed in front", b.tool("front") == front)
         shot(b, c, "panel")
         # A plain key is only sent while the panel has the keyboard, so it can't end up in another app.
-        c.check("still so", b.tool("focus") == str(c.pid))
+        # macOS used to take the keyboard away again within half a second of the first opening, and the panel then closed itself.
+        time.sleep(.8)
+        c.check("a moment later it still has it", c.seen() and b.tool("focus") == str(c.pid))
         c.post("12", "0")
         c.until("a real Q copies", lambda: c.clipboard().get("text") == TEXTS[5], 1)
         c.check("the keyboard is back while the key is still lit", b.tool("focus") == typist)

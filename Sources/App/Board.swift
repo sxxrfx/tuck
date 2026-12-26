@@ -1,12 +1,10 @@
 import AppKit
 
-/// One thing on the panel that can be seen or pressed.
 struct Part {
     enum Look { case key(Key), pencil(Key), button(isMain: Bool = false, isBad: Bool = false), gear(isOn: Bool), toggle(isOn: Bool), words(NSColor, size: CGFloat = 13, line: CGFloat = 17, isBold: Bool = false), sample(String, String), rule }
     let name: String, look: Look, frame: NSRect
     var act: (() -> Void)?
 
-    /// Which one it is among those that can be pressed. Two keys can have the same name.
     enum Spot: Equatable { case key(Key), pencil(Key), other(String) }
     var spot: Spot? {
         switch look { case .key(let key): .key(key); case .pencil(let key): .pencil(key); default: act == nil ? nil : .other(name) }
@@ -14,7 +12,6 @@ struct Part {
     var key: Key? { if case .key(let key) = look { key } else { nil } }
 }
 
-/// The colours of the design: calm beside other work, and cream all over while there is no text yet. Every text on them has a contrast of 4.8 to 1 or more.
 struct Paint {
     let body, cap, well, key, soft, go, onGo, bad, off: NSColor
     static let light = Paint(0xf4f2ec, 0xffffff, 0xe5e1d6, 0x0b0d12, 0x57544b, 0xbf3f0a, 0xfff3e2, 0xb81d0c, 0x8c8778)
@@ -27,14 +24,12 @@ struct Paint {
     }
 }
 
-/// The left half of the keyboard. It is one drawing made from a list of parts, and clicks, the Tab key, VoiceOver and the command line use that list too.
 final class Board: NSView, NSTextViewDelegate {
     static let size = NSSize(width: 640, height: 396)
     let tuck: Tuck
     private(set) var parts: [Part] = []
     private var focus: Part.Spot?
     var focused: Part? { focus.flatMap { focus in parts.first { $0.spot == focus } } }
-    /// Made for the first text that is changed, and kept here, as nothing else holds it while it isn't shown.
     private var box: NSScrollView?
     var editor: NSTextView? { box?.documentView as? NSTextView }
     private var hover: Part.Spot?, pressed: Part.Spot?, isShift = false
@@ -53,8 +48,6 @@ final class Board: NSView, NSTextViewDelegate {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    // MARK: What is on it
 
     private var isEmpty: Bool { tuck.held.allSatisfy { $0 == .empty } }
     private var paint: Paint { tuck.screen == .keys && (isEmpty || tuck.note.more != nil) ? .cream : effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light }
@@ -105,7 +98,6 @@ final class Board: NSView, NSTextViewDelegate {
         return [words(line, x: 18, right: (buttons.first?.frame.minX ?? 596) - 8, isBad: tuck.note.isBad)] + buttons + [gear]
     }
 
-    /// The whole text of the key under the pointer, or of the one chosen with the arrows.
     private var pointedText: String? {
         switch hover ?? focus { case .key(let key), .pencil(let key): text(key)?.brief(240); default: nil }
     }
@@ -175,10 +167,8 @@ final class Board: NSView, NSTextViewDelegate {
     }
     private func measure(_ text: String, bold: Bool = false) -> CGFloat { ceil((String(text.prefix(300)) as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: bold ? .semibold : .regular)]).width) }
 
-    // MARK: Drawing
-
     override var wantsUpdateLayer: Bool { true }
-    /// Hands macOS a finished picture. When a view draws in macOS's own way, the second time goes through the graphics chip, and that takes 60 MB.
+    /// When a view draws in macOS's own way, the second time goes through the graphics chip, and that takes 60 MB.
     override func updateLayer() {
         let scale = window?.backingScaleFactor ?? 2, size = Self.size
         guard let picture = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
@@ -266,10 +256,7 @@ final class Board: NSView, NSTextViewDelegate {
         (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style, .kern: isBig ? size * (isBold ? -0.05 : -0.026) : 0, .baselineOffset: (line - font.ascender + font.descender) / 2], context: nil)
     }
 
-    /// The next opening starts without the last one's choice.
     func forget() { (focus, hover, pressed, pressedAt, drag, isShift) = (nil, nil, nil, nil, nil, false) }
-
-    // MARK: Pointer
 
     func part(at point: NSPoint) -> Part? { parts.last { $0.act != nil && $0.frame.contains(point) } }
     private func point(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
@@ -314,8 +301,6 @@ final class Board: NSView, NSTextViewDelegate {
         if tuck.screen == .keys, let key = Key.all.first(where: { frame($0).contains(point(event)) }) { tuck.edit(key) }
     }
 
-    // MARK: Keyboard
-
     override func flagsChanged(with event: NSEvent) {
         isShift = event.modifierFlags.contains(.shift) && tuck.screen == .keys
         needsDisplay = true
@@ -335,7 +320,6 @@ final class Board: NSView, NSTextViewDelegate {
         if new.isUsable { tuck.record(new) }
     }
 
-    /// A key by its place. Also called for keys that were pressed before the panel was listening.
     func key(_ code: Int, shift: Bool) {
         switch code {
         case 53: tuck.screen == .keys || tuck.screen == .unreadable ? tuck.isOver() : tuck.home()
@@ -351,14 +335,12 @@ final class Board: NSView, NSTextViewDelegate {
     private func act(_ part: Part, _ shift: Bool) {
         if case .key(let key) = part.look { tuck.press(key, shift: shift) } else { part.act?() }
     }
-    /// The arrows go from key to key.
     private func step(_ by: Int) {
         let caps = parts.filter { $0.key != nil }
         guard !caps.isEmpty else { return }
         let now = caps.firstIndex { $0.spot == focus } ?? (by > 0 ? -by : caps.count)
         if caps.indices.contains(now + by) { focus = caps[now + by].spot; refresh() }
     }
-    /// Tab goes through everything that can be pressed.
     func walk(_ by: Int) {
         let all = parts.filter { $0.act != nil }
         guard !all.isEmpty else { return }
@@ -367,8 +349,6 @@ final class Board: NSView, NSTextViewDelegate {
         window?.makeFirstResponder(self)
         refresh()
     }
-
-    // MARK: The text box
 
     private func makeBox() -> NSScrollView {
         let scroll = NSScrollView(frame: NSRect(x: 134, y: 14, width: 492, height: 328))
@@ -382,7 +362,6 @@ final class Board: NSView, NSTextViewDelegate {
         (style.minimumLineHeight, style.maximumLineHeight) = (20, 20)
         (text.font, text.defaultParagraphStyle, text.delegate) = (.systemFont(ofSize: 14), style, self)
         text.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .paragraphStyle: style]
-        // The text is saved as it was typed.
         text.enabledTextCheckingTypes = 0
         (text.isContinuousSpellCheckingEnabled, text.isAutomaticQuoteSubstitutionEnabled, text.isAutomaticDashSubstitutionEnabled, text.isAutomaticTextReplacementEnabled, text.isAutomaticSpellingCorrectionEnabled) = (false, false, false, false, false)
         if #available(macOS 15, *) { text.writingToolsBehavior = .none }
@@ -404,7 +383,6 @@ final class Board: NSView, NSTextViewDelegate {
             let draft = tuck.draft as NSString
             if isNew {
                 editor.string = tuck.draft
-                // What was only copied is selected, so typing replaces it.
                 editor.setSelectedRange(text(key) == nil ? NSRange(location: 0, length: draft.length) : NSRange(location: draft.length, length: 0))
             } else { editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count)) } // So that ⌘Z can take it back.
         }
@@ -426,7 +404,6 @@ final class Board: NSView, NSTextViewDelegate {
     }
 }
 
-/// The two pictures on the panel.
 enum Glyph {
     case pencil, gear
     func draw(in frame: NSRect, _ color: NSColor) {
@@ -437,7 +414,6 @@ enum Glyph {
     }
 }
 
-/// The text box. It uses the clipboard that the rest of Tuck uses, so that a try never touches the person's own.
 final class Editor: NSTextView {
     override func copy(_ sender: Any?) {
         if selectedRange().length > 0 { try? Clipboard.put((string as NSString).substring(with: selectedRange())) }
@@ -451,7 +427,6 @@ final class Editor: NSTextView {
     override func paste(_ sender: Any?) { Copied.board.string(forType: .string).map { insertText($0, replacementRange: selectedRange()) } }
 }
 
-/// A part as VoiceOver and other helpers see it.
 final class Element: NSAccessibilityElement {
     private let part: Part
     init(_ part: Part, _ board: Board) {
@@ -465,6 +440,5 @@ final class Element: NSAccessibilityElement {
         default: setAccessibilityRole(.button); setAccessibilityLabel(part.name)
         }
     }
-    /// Answers first, because pressing may take this element away.
     override func accessibilityPerformPress() -> Bool { part.act.map { RunLoop.main.perform($0) } != nil }
 }

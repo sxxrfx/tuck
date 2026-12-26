@@ -1,6 +1,4 @@
 #!/bin/zsh
-# Builds build/Tuck 2.app. The program inside it is also the command line.
-#   ARCHS="arm64 x86_64" scripts/build.sh    for a release that also runs on Macs with an Intel processor
 set -euo pipefail
 cd "${0:A:h:h}"
 app="build/Tuck 2.app" made=build/made slices=()
