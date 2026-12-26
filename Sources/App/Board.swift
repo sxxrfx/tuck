@@ -244,6 +244,9 @@ final class Board: NSView, NSTextViewDelegate {
         (text as NSString).draw(with: frame, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style, .baselineOffset: (line - font.ascender + font.descender) / 2], context: nil)
     }
 
+    /// The next opening starts without the last one's choice.
+    func forget() { (focus, hover, pressed, pressedAt, drag, isShift) = (nil, nil, nil, nil, nil, false) }
+
     // MARK: Pointer
 
     func part(at point: NSPoint) -> Part? { parts.last { $0.act != nil && $0.frame.contains(point) } }
@@ -283,7 +286,7 @@ final class Board: NSView, NSTextViewDelegate {
             drag = nil
             if let seen = text(from), let to = Key.all.first(where: { frame($0).contains(now) }) { tuck.move(from, seen, to: to, tuck.held[to.index]) } else { refresh() }
         } else if let target, target.name == was { target.act?() }
-        needsDisplay = true
+        refresh()
     }
     override func rightMouseDown(with event: NSEvent) {
         if tuck.screen == .keys, let key = Key.all.first(where: { frame($0).contains(point(event)) }) { tuck.edit(key) }
@@ -347,7 +350,7 @@ final class Board: NSView, NSTextViewDelegate {
 
     private func makeEditor() -> NSTextView {
         let scroll = NSScrollView(frame: NSRect(x: 134, y: 14, width: 492, height: 328))
-        let text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        let text = Editor(frame: NSRect(origin: .zero, size: scroll.contentSize))
         (scroll.hasVerticalScroller, scroll.autohidesScrollers, scroll.documentView, scroll.wantsLayer) = (true, true, text, true)
         scroll.layer?.cornerRadius = 9
         (text.isVerticallyResizable, text.autoresizingMask, text.isRichText, text.allowsUndo, text.importsGraphics) = (true, .width, false, true, false)
@@ -379,7 +382,7 @@ final class Board: NSView, NSTextViewDelegate {
             // What was only copied is selected, so typing replaces it.
             editor.setSelectedRange(isNew && text(key) == nil ? NSRange(location: 0, length: editor.string.utf16.count) : NSRange(location: editor.string.utf16.count, length: 0))
         }
-        if isNew { window?.makeFirstResponder(editor) }
+        if focus == nil { window?.makeFirstResponder(editor) }
     }
     private var editorIsThere = false
 
@@ -409,6 +412,22 @@ enum Glyph {
     }
 }
 
+/// The text box. It uses the clipboard that the rest of Tuck uses, so that a try never touches the person's own.
+final class Editor: NSTextView {
+    override func copy(_ sender: Any?) {
+        guard selectedRange().length > 0 else { return }
+        Copied.board.clearContents()
+        Copied.board.setString((string as NSString).substring(with: selectedRange()), forType: .string)
+    }
+    /// AppKit doesn't tell its delegate when undo changed the text.
+    func takeBack(redo: Bool) {
+        redo ? undoManager?.redo() : undoManager?.undo()
+        didChangeText()
+    }
+    override func cut(_ sender: Any?) { copy(sender); delete(sender) }
+    override func paste(_ sender: Any?) { Copied.board.string(forType: .string).map { insertText($0, replacementRange: selectedRange()) } }
+}
+
 /// A part as VoiceOver and other helpers see it.
 final class Element: NSAccessibilityElement {
     private let part: Part
@@ -423,5 +442,6 @@ final class Element: NSAccessibilityElement {
         default: setAccessibilityRole(.button); setAccessibilityLabel(part.name)
         }
     }
-    override func accessibilityPerformPress() -> Bool { part.act?(); return part.act != nil }
+    /// Answers first, because pressing may take this element away.
+    override func accessibilityPerformPress() -> Bool { part.act.map { RunLoop.main.perform($0) } != nil }
 }

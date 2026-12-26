@@ -120,8 +120,9 @@ enum Commands {
             flags.insert(flag)
         }
         let named: [String: (Int, String)] = ["esc": (53, "\u{1b}"), "return": (36, "\r"), "tab": (48, flags.contains(.shift) ? "\u{19}" : "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "comma": (43, ","),
-                                              "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"), "f19": (80, "\u{f716}"), "f18": (79, "\u{f715}"), "f13": (105, "\u{f710}")]
+                                              "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
         if let (code, types) = named[last] { return (code, flags, types) }
+        if last.first == "f", let number = UInt32(last.dropFirst()), 1...20 ~= number { return (Letters.functions[Int(number) - 1], flags, String(UnicodeScalar(0xf703 + number)!)) }
         return Key(name: last).map { ($0.code, flags, flags.contains(.shift) ? last.uppercased() : last) }
     }
 
@@ -137,7 +138,7 @@ extension Window {
     func answer(_ words: [String]) -> String {
         let more = Array(words.dropFirst())
         switch words[0] {
-        case "open": if !isVisible { open(byShortcut: false) }
+        case "open": show()
         case "close": close()
         case "window": break
         case "quit": DispatchQueue.main.async { NSApp.terminate(nil) }

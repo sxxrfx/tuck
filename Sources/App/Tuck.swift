@@ -254,7 +254,7 @@ final class Tuck {
 
 /// What the person copied elsewhere.
 enum Copied {
-    private static var board: NSPasteboard { Place.clipboard.map { NSPasteboard(name: .init($0)) } ?? .general }
+    static let board = Place.clipboard.map { NSPasteboard(name: .init($0)) } ?? .general
     private static var isPrivate: Bool { board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true }
 
     /// Whether Tuck may look without macOS asking the person first.

@@ -8,7 +8,7 @@ enum Door {
     /// False when another Tuck is already behind the door.
     static func listen(_ asked: @escaping ([String], @escaping (String) -> Void) -> Void) -> Bool {
         lock = Darwin.open(Place.home + "/running", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        guard lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false } // A full disk has no room for a new lock, but Tuck still copies.
         let door = socket(AF_UNIX, SOCK_STREAM, 0)
         _ = fcntl(door, F_SETFD, FD_CLOEXEC)
         unlink(Place.home + "/door")
@@ -19,7 +19,7 @@ enum Door {
             guard line >= 0 else { return }
             _ = fcntl(line, F_SETFD, FD_CLOEXEC)
             var user = uid_t(), group = gid_t()
-            guard getpeereid(line, &user, &group) == 0, user == getuid(), let question = hear(line),
+            guard getpeereid(line, &user, &group) == 0, user == getuid(), let question = hear(line, for: 1),
                   let words = try? JSONDecoder().decode([String].self, from: question) else { close(line); return }
             asked(words) { answer in say(answer, line); close(line) }
         }
@@ -33,7 +33,7 @@ enum Door {
         defer { close(line) }
         guard at(line, connect) == 0, let question = try? JSONEncoder().encode(words) else { return nil }
         say(String(decoding: question, as: UTF8.self), line)
-        return hear(line).map { String(decoding: $0, as: UTF8.self) }
+        return hear(line, for: 10).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// A socket's path may be 103 bytes long, so it is used from inside its folder.
@@ -47,26 +47,24 @@ enum Door {
         return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { use(socket, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
     }
 
+    /// Everything said is one line of JSON. Its end is written out, because macOS sometimes doesn't pass on that the other side stopped talking.
     private static func say(_ text: String, _ line: Int32) {
-        var on: Int32 = 1
-        setsockopt(line, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
-        var rest = Array(text.utf8)[...]
+        var rest = Array((text + "\n").utf8)[...]
         while !rest.isEmpty {
             let wrote = rest.withUnsafeBytes { write(line, $0.baseAddress, $0.count) }
             guard wrote > 0 else { break }
             rest = rest.dropFirst(wrote)
         }
-        shutdown(line, SHUT_WR)
     }
 
-    private static func hear(_ line: Int32) -> Data? {
-        var wait = timeval(tv_sec: 10, tv_usec: 0), all = Data(), some = [UInt8](repeating: 0, count: 4096)
+    private static func hear(_ line: Int32, for seconds: Int) -> Data? {
+        var wait = timeval(tv_sec: seconds, tv_usec: 0), all = Data(), some = [UInt8](repeating: 0, count: 4096)
         setsockopt(line, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         while true {
             let got = read(line, &some, some.count)
-            if got == 0 { return all.isEmpty ? nil : all }
             guard got > 0, all.count < 8_000_000 else { return nil }
             all.append(contentsOf: some[..<got])
+            if all.last == 10 { return all.dropLast() }
         }
     }
 }

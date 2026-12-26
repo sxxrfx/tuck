@@ -80,7 +80,7 @@ enum App {
         while !wishes.isEmpty, let window {
             switch wishes.removeFirst() {
             case .toggle: window.isVisible && !window.isLeaving ? window.close() : window.open(copied: copied)
-            case .open: if !window.isVisible { window.open(byShortcut: false) }
+            case .open: window.show()
             case .key(let code, let shift): window.board.key(code, shift: shift)
             case .ask(let words, let reply): reply(window.answer(words))
             }
@@ -120,7 +120,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
     let tuck = Tuck()
     private(set) lazy var board = Board(tuck)
     private(set) var isLeaving = false
-    private var pocket: NSStatusItem?, folder: DispatchSourceFileSystemObject?, rest: Timer?
+    private var pocket: NSStatusItem?, folder: DispatchSourceFileSystemObject?, rest: Timer?, grip: Timer?
 
     init(hasPocket: Bool) {
         super.init(contentRect: NSRect(origin: .zero, size: Board.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -141,7 +141,10 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
 
     // MARK: Coming and going
 
-    override var canBecomeKey: Bool { !isLeaving }
+    override var canBecomeKey: Bool { !isLeaving && !Place.isHidden }
+
+    /// Opens it another way than with the shortcut.
+    func show() { if !isVisible || isLeaving { open(byShortcut: false) } }
 
     func open(byShortcut: Bool = true, copied key: Key? = nil) {
         rest?.invalidate()
@@ -153,12 +156,14 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
         watch(true)
         if Place.isHidden { orderBack(nil) } else if isLeaving { orderFrontRegardless() } else { makeKeyAndOrderFront(nil) }
         if isLeaving { leave(after: 0.25) }
-        Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { _ in Hotkeys.release() }
+        grip?.invalidate()
+        grip = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { _ in Hotkeys.release() }
     }
 
     override func close() {
         isLeaving = false
         orderOut(nil)
+        board.forget()
         watch(false)
         Hotkeys.release()
         restLater(Place.patience)
@@ -203,7 +208,7 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
     func windowDidBecomeKey(_ notification: Notification) { DispatchQueue.main.async { Hotkeys.release() } }
     func windowDidResignKey(_ notification: Notification) { if isVisible, !isLeaving { close() } }
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !isVisible { open(byShortcut: false) }
+        show()
         return false
     }
 
@@ -242,13 +247,13 @@ final class Window: NSPanel, NSWindowDelegate, NSApplicationDelegate {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if tuck.isRecording { board.keyDown(with: event); return true }
         guard event.modifierFlags.contains(.command) else { return false }
-        let editor = firstResponder as? NSTextView, shift = event.modifierFlags.contains(.shift)
+        let editor = firstResponder as? Editor, shift = event.modifierFlags.contains(.shift)
         switch (event.charactersIgnoringModifiers?.lowercased(), editor) {
-        case ("z", let editor?): shift ? editor.undoManager?.redo() : editor.undoManager?.undo()
+        case ("z", let editor?): editor.takeBack(redo: shift)
         case ("z", nil): tuck.undo(redo: shift)
         case ("x", let editor?): editor.cut(nil)
         case ("c", let editor?): editor.copy(nil)
-        case ("v", let editor?): editor.pasteAsPlainText(nil)
+        case ("v", let editor?): editor.paste(nil)
         case ("a", let editor?): editor.selectAll(nil)
         case (",", _): tuck.toggleSettings()
         case ("w", _): close()
