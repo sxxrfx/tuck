@@ -28,12 +28,12 @@ enum Door {
 
     @discardableResult static func hold(_ on: Bool) -> Bool { lock < 0 || flock(lock, on ? LOCK_EX | LOCK_NB : LOCK_UN) == 0 }
 
-    static func ask(_ words: [String]) -> String? {
+    static func ask(_ words: [String]) -> Reply {
         let line = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(line) }
-        guard at(line, connect) == 0, let question = try? JSONEncoder().encode(words) else { return nil }
+        guard at(line, connect) == 0, let question = try? JSONEncoder().encode(words) else { return .closed }
         say(String(decoding: question, as: UTF8.self), line)
-        return hear(line, for: 10).map { String(decoding: $0, as: UTF8.self) }
+        return hear(line, for: Place.hearing).map { .said(String(decoding: $0, as: UTF8.self)) } ?? .silent
     }
 
     /// A socket's path may be 103 bytes long, so it is used from inside its folder.

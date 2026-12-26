@@ -1,18 +1,6 @@
 import Carbon
 
-struct Shortcut: Codable, Equatable {
-    var code: Int, held: Int
-    static let usual = Shortcut(code: kVK_ANSI_T, held: optionKey)
-
-    var name: String { "\(held & controlKey != 0 ? "⌃" : "")\(held & optionKey != 0 ? "⌥" : "")\(held & shiftKey != 0 ? "⇧" : "")\(held & cmdKey != 0 ? "⌘" : "")\(Letters.name(code))" }
-
-    var isUsable: Bool { 0...127 ~= code && held & ~(cmdKey | shiftKey | optionKey | controlKey) == 0 && (held & ~shiftKey != 0 || Letters.functions.contains(code)) }
-
-    var types: String? {
-        guard held & (cmdKey | controlKey) == 0, let text = Letters.typed(code, held: held), !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value > 32 }) else { return nil }
-        return text
-    }
-
+extension Shortcut {
     /// An app that only listens to it can't be noticed.
     var isTaken: Bool {
         let fn = code >= kVK_F5 || Letters.functions.contains(code) ? Int(kEventKeyModifierFnMask) : 0 // macOS counts fn as held for the arrows and F keys.
@@ -26,24 +14,8 @@ struct Shortcut: Codable, Equatable {
     }
 }
 
-enum Letters {
-    static func on(_ key: Key) -> String { printed(key.code) ?? key.name }
-
-    /// A keyboard prints the large letter, which only the layout knows: in Turkish i and ı have two. It prints a digit also where that needs ⇧, as in French.
-    private static func printed(_ code: Int) -> String? {
-        guard let plain = typed(code, held: 0), let shifted = typed(code, held: shiftKey), !plain.isEmpty else { return nil }
-        return shifted.first?.isUppercase == true || shifted.first?.isNumber == true && plain.first?.isNumber != true ? shifted : plain.uppercased()
-    }
-
-    static let functions = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
-
-    static func name(_ code: Int) -> String {
-        let others = [kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓"]
-        if let number = functions.firstIndex(of: code) { return "F\(number + 1)" }
-        if let name = others[code] { return name }
-        return printed(code) ?? Key(code: code)?.name ?? "key \(code)"
-    }
-
+/// What the keyboard types, by the place of a key.
+enum Keyboard {
     private static var source: TISInputSource? {
         guard let test = Place.variable("TUCK_LAYOUT") else { return TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() }
         return (TISCreateInputSourceList([kTISPropertyInputSourceID: test] as CFDictionary, true)?.takeRetainedValue() as? [TISInputSource])?.first

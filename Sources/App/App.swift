@@ -14,8 +14,8 @@ enum App {
             setenv("MallocSpaceEfficient", "1", 1)
             over(isBack ? ["-rest"] : [])
         }
-        let isFirst = access(Place.home + "/keys", F_OK) != 0
-        try? FileManager.default.createDirectory(atPath: Place.home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let isFirst = !Disk.exists(Place.home + "/keys")
+        try? Files.makeFolder(Place.home)
         guard Door.listen({ words, reply in wish(.ask(words, reply)) }) else {
             _ = Door.ask(["open"])
             exit(0)
