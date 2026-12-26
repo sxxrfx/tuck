@@ -31,7 +31,8 @@ The middle value, with the lowest and highest in brackets. Old and new were meas
 |---|---|
 | ⌥T to panel | 41 ms (31 to 62). A click takes 14 ms for the same opening, so the rest is probably the key press on its way through macOS |
 | ⌥T to panel after a long rest | 103 ms (86 to 135), as it loads the parts for windows first |
-| Memory with the panel open | 9.4 MB |
-| Memory while a text is changed | 15.9 MB with the window out of sight, but 62 MB a second after typing with it on the screen |
+| Memory with the panel open | 11.4 MB on the screen, 9.4 MB out of sight |
+| Memory while a text is changed | 61.8 MB on the screen, a second after typing. Out of sight 15.9 MB. The difference is most likely macOS's text box, drawn by the graphics chip. How long it lasts wasn't measured on this build |
+| Memory just after closing | 15.3 MB, measured out of sight |
 | Memory five minutes after closing | 4.1 MB |
 | Memory with the pocket in the menu bar | 10.6 MB |

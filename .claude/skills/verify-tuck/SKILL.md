@@ -42,6 +42,8 @@ $D run shortcut settings                   # some
 $D run in-front pocket --screen --wait 6   # the two that need a window in front; starts by itself when nobody touched the Mac for two minutes
 ```
 
+**`--screen` and `measure.py` put a panel in front of whatever is on the screen.** Ask the person at this Mac first. Everything else stays out of sight.
+
 Each feature is a function in `features.py` and is described in [features/](features/README.md). In it, `c` is one copy:
 
 - `c("press", "shift+q")` runs the command line, which presses keys, clicks and types inside the hidden window through the window's own handling.

@@ -3,7 +3,7 @@
 
   measure.py OLD.app [--app PATH] [--out FILE]     OLD.app is built from commit f66ed9a
 
-While the screen is locked it measures only size, waiting and starting, as the shortcut is pressed for real. Both stay hidden and have folders and clipboards of their own.
+While the screen is locked it measures only size, waiting and starting, as the shortcut is pressed for real. Both have folders and clipboards of their own. The old one can't open its panel out of sight, so ask the person at this Mac first.
 """
 import json, os, statistics, subprocess, sys, tempfile, shutil, threading, time
 

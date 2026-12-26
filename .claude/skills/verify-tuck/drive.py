@@ -7,8 +7,8 @@
   drive.py try                             a copy that stays until Return, to look around by hand
 
 Evidence goes to build/verified/<commit>/<feature>/. Copies and their folders are gone at the end.
---screen adds what can only be seen with a window in front and the keyboard in it. It needs an unlocked screen
-and a Mac that nobody has touched for two minutes. --wait starts by itself as soon as that is so.
+--screen puts the panel in front of everything and takes the keyboard. Only with a yes from the person at this Mac.
+It needs an unlocked screen and a Mac that nobody has touched for two minutes. --wait starts by itself as soon as that is so.
 """
 import concurrent.futures, fcntl, json, os, plistlib, shutil, subprocess, sys, tempfile, time, traceback
 
