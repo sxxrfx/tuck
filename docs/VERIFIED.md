@@ -41,17 +41,18 @@ Two reviewers got the finished code and its purpose, and not what we thought of 
 - ⌘, threw away words that were not saved yet.
 - ⌘C in the text box didn't carry the mark that keeps clipboard managers out.
 
-Two more turned up while driving the app:
+Three more turned up while driving the app:
 
 - The first opening after a rest could lose the keyboard within half a second and close itself.
 - Tuck ended when the disk was full.
+- On a busy Mac, Tuck could end when it started itself over to be small again: 14 of 264 times. Then ⌥T did nothing until Tuck was started again. The fixed one, run in turn with it, ended 0 of 264 times.
 
-After the last change to the app, a label in Settings, everything above ran again.
+After the last change to the app, the fix for that, everything above ran again.
 
 ## What can still go wrong
 
 - **An app that only listens to ⌥T** can't be noticed. Then both open. An app that keeps the keys to itself is noticed.
-- **A press in the few hundredths of a second when Tuck starts itself over** is missed. That happens once five seconds after you log in, and again five minutes after you close the panel. The second time it waits until no key was pressed for 30 seconds.
+- **A press in the few hundredths of a second when Tuck starts itself over** is missed. That happens once a minute after you log in, and again five minutes after you close the panel. The second time it waits until no key was pressed for 30 seconds.
 - **Words you haven't saved** survive closing the panel, but not a crash or a restart of the Mac.
 - **Typing in a text of 1 MB without a single line break** takes 0.6 to 0.8 seconds for each letter.
 - **The command line** gets its words from the shell. Bytes that aren't text are changed on the way in. From the input, with `-`, they are refused.

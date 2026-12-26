@@ -35,7 +35,7 @@ The numbers are in [BUDGET.md](BUDGET.md), and what was tried on the real app is
 
 - **Swift and AppKit, no packages.** The first Tuck was that too. Rust would call the same AppKit through another layer.
 - **It waits without AppKit.** AppKit holds most of the memory, and a program can't let go of it. So Tuck first only listens for the shortcut and the command line, and the first press opens AppKit in the same process.
-- **It starts itself over to be small again.** Five minutes after closing, `execv` puts a fresh copy into the same process. It waits as long as a text is unfinished. The same happens once, five seconds after the start, because macOS loads 3 MB when a window manager greets a new app.
+- **It starts itself over to be small again.** Five minutes after closing, `execv` puts a fresh copy into the same process. It waits as long as a text is unfinished. The same happens once, a minute after the start, because macOS loads 3 MB when a window manager greets a new app.
 - **`ReceiveNextEvent` waits for the shortcut.** Private calls would rest at 2.7 MB. After an update of macOS they could stop working without a sign, and then ⌥T is dead.
 - **The panel is drawn into one picture by the processor.** The second time a view draws in macOS's own way, it uses the graphics chip, and that costs 60 MB.
 - **`RegisterEventHotKey` for the shortcut.** It needs no permission.

@@ -33,7 +33,7 @@ enum App {
         if !isBack, Place.test == nil, isFirst || !Login.isOn || sinceLogin > 120 { wishes.append(.open) }
 
         // Helpers such as window managers greet every app that starts, and macOS then loads 3 MB to answer them. A program that starts over isn't greeted again.
-        if !isBack { Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in if window == nil { over(["-rest"]) } } }
+        if !isBack { Timer.scheduledTimer(withTimeInterval: Place.patience / 5, repeats: false) { _ in if window == nil { over(["-rest"]) } } }
 
         var event: EventRef?
         while wishes.isEmpty, !settings.pocket {
@@ -54,7 +54,9 @@ enum App {
 
     static func over(_ words: [String]) {
         var arguments = ([Bundle.main.executablePath!] + words).map { strdup($0) } + [nil]
+        Door.hold(false) // Left to execv, macOS sometimes lets go of the lock too late, and the new start takes it for another copy's.
         execv(arguments[0], &arguments)
+        Door.hold(true)
     }
 
     private static func wish(_ new: Wish) {

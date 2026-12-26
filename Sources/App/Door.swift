@@ -7,7 +7,7 @@ enum Door {
     static func listen(_ asked: @escaping ([String], @escaping (String) -> Void) -> Void) -> Bool {
         lock = Darwin.open(Place.home + "/running", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         // A full disk has no room for a new lock, but Tuck still copies.
-        guard lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        guard hold(true) else { return false }
         let door = socket(AF_UNIX, SOCK_STREAM, 0)
         _ = fcntl(door, F_SETFD, FD_CLOEXEC)
         unlink(Place.home + "/door")
@@ -25,6 +25,8 @@ enum Door {
         source!.resume()
         return true
     }
+
+    @discardableResult static func hold(_ on: Bool) -> Bool { lock < 0 || flock(lock, on ? LOCK_EX | LOCK_NB : LOCK_UN) == 0 }
 
     static func ask(_ words: [String]) -> String? {
         let line = socket(AF_UNIX, SOCK_STREAM, 0)

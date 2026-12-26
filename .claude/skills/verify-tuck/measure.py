@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures the old Tuck and the new one in turn, in the same way, on the same 14 made-up texts. About two and a half minutes, of which one is for waiting.
+"""Measures the old Tuck and the new one in turn, in the same way, on the same 14 made-up texts. About three minutes, of which half is waiting.
 
   measure.py OLD.app [--app PATH] [--out FILE]     OLD.app is built from the tag pre-v2-2026-12-25
 
@@ -30,7 +30,7 @@ def tool(*w):
 
 
 class App:
-    def __init__(self, side, *more, probe=None, patience=300):
+    def __init__(self, side, *more, probe=None, patience=50):  # Instead of five minutes. The first restart comes after a fifth of it.
         self.side, home = side, f"{box}/{next(number)}"
         os.mkdir(home)
         entries = json.dumps([{"id": f"00000000-0000-0000-0000-{i:012}", "text": t} for i, t in enumerate(TEXTS)])
@@ -102,7 +102,7 @@ def presses(result):
         app.tell("flip", app.pid, "open")
         time.sleep(1)
         result[side]["memory with the panel open for the 26th time, KB"].append(app.use()[0])
-        app.tell("flip", app.pid, "close") if side == "old" else app.ask("close")
+    pair["new"].ask("close")
     pair["old"].end()
     for _ in range(25):
         came = tool("press", pair["new"].pid, 107, "9e0000", 2)
@@ -120,7 +120,7 @@ def presses(result):
 
 def rests(result, side):
     app = App(side)
-    time.sleep(12)
+    time.sleep(20)
     a = app.use()
     time.sleep(60)
     b = app.use()
@@ -132,8 +132,8 @@ def rests(result, side):
 
 def one_use(result):
     """The memory from waiting to waiting again, with a text changed on the way."""
-    app, name = App("new", patience=5), "memory during one use, KB: "
-    steps = [("waiting", [], 12), ("the panel is open", ["open"], 1.5), ("a text is being changed", ["press", "shift+q"], 1.5), ("closed again", ["close"], 2.5), ("a while later", [], 9)]
+    app, name = App("new"), "memory during one use, KB: "
+    steps = [("waiting", [], 20), ("the panel is open", ["open"], 1.5), ("a text is being changed", ["press", "shift+q"], 1.5), ("closed again", ["close"], 2.5), ("a while later", [], 57)]
     for step, words_, pause in steps:
         if step == "closed again":
             app.ask("press", "esc")
