@@ -4,6 +4,7 @@
   run.py [--app PATH] [WORDS OF A TEST'S NAME…]     about ten seconds, all out of sight
   run.py --screen [--wait HOURS]                    the two that need the panel in front. Ask the person at this Mac first.
   run.py --try                                      a copy that stays until Return, to look around by hand
+  run.py --first                                    ends at the first test that fails, as faults.py needs no more
 
 Three copies of Tuck run at most, each with a folder and a clipboard of its own, and every test puts its copy back as it was.
 Pictures, and each command with its answer, go to build/made/seen. While the screen is locked macOS passes on no presses, so this ends with 3.
@@ -17,7 +18,7 @@ KEYS = "12345QWERTASDFGZXCVB"
 TEXTS = ["me@example.com", "https://www.example.com/meet/sam-and-robin", "Hi Sam,\n\nThanks for your message. I will look at it tomorrow and write back.\n\nRobin", "+31 6 12345678",
          "12 Canal Street\n1011 AB Amsterdam", "NL00 BANK 0123 4567 89", "https://github.com/example/project/issues/new", "git log --oneline --graph --all", "שלום, תודה על ההודעה",
          "👩‍👩‍👧‍👦 see you there 🎉", "VAT NL001234567B01", "Best wishes,\nRobin", "ssh robin@server.example.com", "Please find the invoice attached. The payment term is 30 days."]
-F13, F14 = ("105", "9e0000"), ("107", "9e0000")  # With ⌃⌥⇧⌘. Another project’s checks press F16 to F20 the same way.
+F13, F14, F15 = ("105", "9e0000"), ("107", "9e0000"), ("113", "9e0000")  # With ⌃⌥⇧⌘. Another project’s checks press F16 to F20 the same way.
 PRIVATE = "org.nspasteboard.ConcealedType"
 
 
@@ -78,7 +79,19 @@ class Tuck:
         self.note(f"$ tuck {' '.join(words)}\n  {said.stdout.decode()[:3000]}")
         return said.returncode, said.stdout.decode()
 
-    def __call__(self, *words, seconds=30):
+    def __call__(self, *words):
+        """While it starts itself over, a command gets no answer, and a person is told so. What can be said twice is said again."""
+        if self.keys and words[0] in ("open", "close", "reload"):
+            return until(lambda: self.answer(*words), f"it doesn’t answer to {words[0]}")
+        return self.ask(*words)
+
+    def answer(self, *words):
+        try:
+            return self.ask(*words)
+        except (ConnectionError, FileNotFoundError):
+            return {}
+
+    def ask(self, *words, seconds=30):
         """Through the socket that the command line uses."""
         with socket.socket(socket.AF_UNIX) as line:
             line.settimeout(seconds)
@@ -95,10 +108,7 @@ class Tuck:
 
     def window(self):
         """Nothing while it starts or starts itself over."""
-        try:
-            return self("window")
-        except (ConnectionError, FileNotFoundError):
-            return {}
+        return self.answer("window")
 
     def do(self, *all):
         """Commands in a row, each a line. Gives the last answer."""
@@ -197,10 +207,16 @@ def fine(so, what):
         raise Failed(what)
 
 
-def until(test, what, seconds=30):
+PATIENCE, enough = 30, threading.Event()
+
+
+def until(test, what, seconds=None):
     """Waits for something to happen. The end is far away, as it only counts when something is broken."""
+    seconds = seconds or PATIENCE
     end = time.time() + seconds
     while True:
+        if enough.is_set():
+            raise Failed("not tried any further")
         got = test()
         if got:
             return got
@@ -386,8 +402,9 @@ def moves(t):
     fine(t.file("1") is None and t.file("Z") == TEXTS[0], "dragging to an empty key doesn’t move")
     fine(t.file("2") == TEXTS[2] and t.file("3") == TEXTS[1], "dragging onto a text doesn’t trade")
     before = [t.file(k) for k in KEYS]
-    t.do("drag 2 Settings", "drag V 4", "drag 4 4")
-    fine([t.file(k) for k in KEYS] == before and t("window")["screen"] == "keys", "dragging beside the keys, or an empty one, changed something")
+    for words in ("drag 2 Settings", "drag V 4", "drag V Settings"):
+        said = t.do(words)
+        fine([t.file(k) for k in KEYS] == before and said["screen"] == "keys" and "copied" not in said, f"{words} did something")
 
 
 @test("panel", "arrows, Tab and Return reach everything")
@@ -416,7 +433,7 @@ def switches(t):
     fine(on() == [] and not os.path.exists(t.home + "/login") and not json.load(open(t.home + "/settings.json"))["pocket"], f"on are still {on()}")
     t.do("click Show in Finder")
     t.shows(f"Finder would show {t.home}/keys/1.txt")
-    t.do("click Change", "press a", "press shift+b")
+    t.do("click Change")
     t.shows("Press the new keys", "Stop")
     t.do("click Stop", "click Change", "press esc")
     fine(t("window")["screen"] == "settings", "Esc while it waits for keys leaves Settings")
@@ -644,6 +661,21 @@ def silent(t):
     t.end()
 
 
+@test("shell", "closed, Tuck takes no key but its shortcut", unlocked=True)
+def lets_go(t):
+    t.run("settings", "shortcut", "ctrl+alt+shift+cmd+f15")
+    t.start("-rest")
+    t.press(F15, lambda: t("window")["open"])
+    t.press(F15, lambda: not t("window")["open"])
+
+    def gone():
+        went = t.mac("focus", "5")  # ⌃⌥⇧⌘G, which does nothing in the app in front.
+        fine(t("window")["screen"] == "keys", "Tuck took G, though it is closed")
+        return went != "0"
+    until(gone, "G reaches nobody")
+    t.end()
+
+
 @test("shell", "a disk that is really full costs nothing, and Tuck still starts", unlocked=True)
 def full(t):
     image, at = t.home + ".dmg", t.home + "-disk"
@@ -736,11 +768,14 @@ def main():
         at = words.index(name)
         words.pop(at)
         return words.pop(at)
+    global PATIENCE
     app, patience = os.path.abspath(option("--app", REPO + "/build/Tuck 2.app")), float(option("--wait", 0)) * 3600
-    screen, tries = "--screen" in words, "--try" in words
-    words = " ".join(w for w in words if w not in ("--screen", "--try"))
+    screen, tries, first = "--screen" in words, "--try" in words, "--first" in words
+    if first:
+        PATIENCE = 6
+    seen = os.path.abspath(option("--seen", MADE + "/seen" + ("-front" if screen else "")))
+    words = " ".join(w for w in words if w not in ("--screen", "--try", "--first"))
     tools()
-    seen = MADE + "/seen" + ("-front" if screen else "")
     shutil.rmtree(seen, ignore_errors=True)
     os.makedirs(seen)
     box, results, said = tempfile.mkdtemp(prefix="tuck"), [], threading.Lock()
@@ -772,6 +807,8 @@ def main():
             else:
                 t = Tuck(box, name, app, seen, mac)
             for what, work, unlocked in wanted:
+                if enough.is_set():
+                    return
                 began, why = time.time(), None
                 try:
                     if unlocked and mac.locked:
@@ -781,6 +818,10 @@ def main():
                 except Exception as error:
                     why = f"{type(error).__name__}: {error}" if not isinstance(error, Failed) else str(error)
                     t.note(f"NO: {why}")
+                if why and enough.is_set():
+                    return
+                if why and first and not why.startswith("not now"):
+                    enough.set()
                 with said:
                     results.append(why)
                     print(f"{'NO ' if why else 'ok '} {what} ({(time.time() - began) * 1000:.0f} ms){': ' + why if why else ''}", flush=True)

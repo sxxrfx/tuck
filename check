@@ -1,0 +1,26 @@
+#!/bin/zsh
+# Proves what changed since it last passed, quickest first. With --fresh everything, whether it changed or not.
+# `mission once` remembers what passed on which files. Without it, everything runs each time.
+set -uo pipefail
+cd "${0:A:h}"
+app="build/Tuck 2.app" model=.claude/skills/verify-saving failed=0 fresh=(${1:+$1})
+
+part() { # The name, "quick" or "heavy", what it reads, --, the command
+  local name=$1 length=$2 at=$argv[(i)--] on=(); shift 2
+  local reads=("${@[1,at-3]}") command=("${@[at-1,-1]}")
+  for one in $reads; do on+=(--on $one); done
+  (( $+commands[mission] )) && command=(mission once --$length $fresh $on -- $command)
+  $command || { print "NO  $name (exit $?)"; failed=1; return 1 }
+}
+front=(); (( $+commands[in-front] )) && front=(in-front --)
+
+part "the core" quick Sources/Core Sources/App/MacDisk.swift Tests/Core scripts/test.sh -- scripts/test.sh
+[[ -d $app ]] || fresh=(--fresh)
+part "the build" quick Sources scripts/build.sh scripts/Info.plist assets -- scripts/build.sh &&
+  part "the app" quick $app Tests/App -- $front python3 Tests/App/run.py
+if [[ -f ${TLA:-$HOME/.cache/tla/tla2tools-1.7.4.jar} ]]; then
+  part "the model of saving" heavy $model/Keys.tla $model/check.sh -- $model/check.sh
+else
+  print "not tried: the model of saving needs Java and tla2tools 1.7.4"
+fi
+exit $failed

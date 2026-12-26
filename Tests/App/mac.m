@@ -15,7 +15,7 @@
 //   count NAME                 how often a clipboard changed
 //   front                      the app in front
 //   ax PID [NAME [bar]]        what VoiceOver finds; with a name, presses it, or only the one in the menu bar
-//   focus                      the process that has the keyboard
+//   focus [CODE]               the process that has the keyboard; with a key, the one that gets it with ⌃⌥⇧⌘ held, or 0 if a shortcut took it
 //   hold CODE FLAGS            keeps a shortcut for itself until it is killed
 //   layouts                    the keyboard layouts that come with macOS
 #import <AppKit/AppKit.h>
@@ -43,6 +43,7 @@ static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
 }
 
 // macOS loses some posted presses on a busy Mac. So the tool listens to its own shortcut too, and says how many came.
+static UInt32 held(UInt32 f) { return (f & 0x100000 ? cmdKey : 0) | (f & 0x20000 ? shiftKey : 0) | (f & 0x80000 ? optionKey : 0) | (f & 0x40000 ? controlKey : 0); }
 static int came;
 static EventHotKeyRef heard;
 static OSStatus hear(EventHandlerCallRef next, EventRef e, void *x) { came++; return noErr; }
@@ -51,15 +52,15 @@ static void hearAlso(int code, unsigned long flags) {
     if (!ear) InstallEventHandler(GetEventDispatcherTarget(), hear, 1, &kind, 0, &ear);
     if (heard) UnregisterEventHotKey(heard);
     came = 0;
-    RegisterEventHotKey(code, (flags & 0x100000 ? cmdKey : 0) | (flags & 0x20000 ? shiftKey : 0) | (flags & 0x80000 ? optionKey : 0) | (flags & 0x40000 ? controlKey : 0), name, GetEventDispatcherTarget(), 0, &heard);
+    RegisterEventHotKey(code, held((UInt32)flags), name, GetEventDispatcherTarget(), 0, &heard);
 }
 static void rest(double ms, int enough) {
     for (double end = now() + ms; now() < end && came < enough;) { EventRef e; if (ReceiveNextEvent(0, 0, (end - now()) / 1e3, true, &e) == noErr) { SendEventToEventTarget(e, GetEventDispatcherTarget()); ReleaseEvent(e); } }
 }
 
-static int keyboard;
+static int keyboard, sent;
 static CGEventRef went(CGEventTapProxy p, CGEventType t, CGEventRef e, void *x) {
-    if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == 113) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
+    if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == sent) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
     return e;
 }
 
@@ -160,17 +161,19 @@ static int once(int n, char **v) { @autoreleasepool {
         return n > 3;
     } else if ([what isEqual:@"focus"]) {
         // Sends ⌃⌥⇧⌘F15, which does nothing anywhere, and reads from it to which process macOS gave it. Accessibility can't say it for every app.
+        sent = n > 2 ? pid : 113; keyboard = 0;
         CFMachPortRef tap = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly, CGEventMaskBit(kCGEventKeyDown), went, 0);
         if (!tap) { printf("not allowed\n"); return 2; }
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(0, tap, 0), kCFRunLoopCommonModes);
+        CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(0, tap, 0);
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
-        for (int down = 1; down >= 0; down--) { CGEventRef e = CGEventCreateKeyboardEvent(s, 113, down); CGEventSetFlags(e, 0x9e0000); CGEventPost(kCGHIDEventTap, e); }
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, false);
+        for (int down = 1; down >= 0; down--) { CGEventRef e = CGEventCreateKeyboardEvent(s, sent, down); CGEventSetFlags(e, n > 2 ? 0x1e0000 : 0x9e0000); CGEventPost(kCGHIDEventTap, e); }
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, n > 2 ? .2 : 1, false);
+        CFMachPortInvalidate(tap); CFRelease(source); CFRelease(tap);
         printf("%d\n", keyboard);
     } else if ([what isEqual:@"hold"]) {
-        UInt32 f = strtoul(v[3], 0, 16), held = (f & 0x100000 ? cmdKey : 0) | (f & 0x20000 ? shiftKey : 0) | (f & 0x80000 ? optionKey : 0) | (f & 0x40000 ? controlKey : 0);
         EventHotKeyRef key; EventHotKeyID id = {'hold', 1};
-        printf("%d\n", RegisterEventHotKey(pid, held, id, GetApplicationEventTarget(), kEventHotKeyExclusive, &key)); fflush(stdout);
+        printf("%d\n", RegisterEventHotKey(pid, held((UInt32)strtoul(v[3], 0, 16)), id, GetApplicationEventTarget(), kEventHotKeyExclusive, &key)); fflush(stdout);
         sleep(60);
     } else if ([what isEqual:@"layouts"]) {
         for (id s in CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)@{(__bridge id)kTISPropertyInputSourceType: (__bridge id)kTISTypeKeyboardLayout}, true))) printf("%s\n", [(__bridge NSString *)TISGetInputSourceProperty((__bridge TISInputSourceRef)s, kTISPropertyInputSourceID) UTF8String]);

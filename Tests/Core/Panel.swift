@@ -129,6 +129,13 @@ func panels() {
         expect(tuck.note.text == "There is nothing to do again." && file("Q") == "something else", "redo to the end says \(tuck.note.text)")
         tuck.press(key("B")); tuck.remove()
         expect(tuck.screen == .editing(key("B"), over: nil), "an empty key can be deleted")
+        for (hours, isBack) in [(23, true), (25, false)] {
+            tuck = panel()
+            tuck.edit(key("Q")); tuck.remove()
+            Disk.now += hours * 3600
+            tuck = opened(); tuck.undo()
+            expect((file("Q") == texts[5]) == isBack, "\(hours) hours later, undo \(isBack ? "doesn’t bring it back" : "still brings it back")")
+        }
     }
 
     test("a text moves to an empty key and trades places with another") {
