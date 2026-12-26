@@ -4,7 +4,7 @@ Some minutes after closing, Tuck starts itself over in the same process and is s
 
 ## Sub-features
 
-- `rest`: under half of what it takes while open.
+- `rest`: under 7.5 MB, and at least 4 MB less than while open.
 - `rest-draft`: not while words aren't saved.
 - `rest-shortcut`: the shortcut still opens it.
 

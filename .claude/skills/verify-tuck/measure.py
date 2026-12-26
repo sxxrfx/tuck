@@ -155,9 +155,11 @@ def main():
     try:
         for side, app in APPS.items():
             result[side]["size, bytes"].append(sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(app) for f in files))
-        waiting = [threading.Thread(target=rests, args=(result, side)) for side in APPS for _ in range(3)]
+        waiting = [threading.Thread(target=rests, args=(result, side)) for _ in range(6) for side in APPS]
         waiting += [threading.Thread(target=one_use, args=(result,)) for _ in range(3)]
-        [t.start() for t in waiting]
+        for thread in waiting:
+            thread.start()
+            time.sleep(.5)
         [t.join() for t in waiting]  # Nothing else meanwhile: macOS tells every app when another one starts.
         starts(result)
         if not locked:

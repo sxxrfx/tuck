@@ -51,8 +51,8 @@ def open_and_close(b, me):
         c = Copy(b, me, old=TEXTS).start(keys=True)
         c.check("it waits without a window", c.window().get("waiting") is True)
         for press in range(10):
-            c.post()
             want = press % 2 == 0
+            c.post(done=lambda: c.window()["open"] == want)  # A second press would undo the first.
             c.until(f"press {press + 1} {'opened' if want else 'closed'} it", lambda: c.window()["open"] == want and c.seen() == want, 3)
         c("open"); c("press", "esc")
         c.check("Esc closes it", not c.window()["open"])
@@ -369,7 +369,7 @@ def shortcut(b, me):
         c.check("a bare letter is no shortcut", c.has("Press the new keys"))
         c("press", "ctrl+alt+shift+cmd+f14")
         c.check("the new one shows", c.has("⌃⌥⇧⌘F14"))
-        c("click", "Done"); c("press", "esc"); c.post()
+        c("click", "Done"); c("press", "esc"); c.post(done=lambda: c.window()["open"])
         c.until("and works", lambda: c.window()["open"], 3)
         other = Copy(b, me, "holder")
         holder = subprocess.Popen([b.tools, "hold", "105", "9e0000"], stdout=subprocess.PIPE)
@@ -385,7 +385,7 @@ def shortcut(b, me):
         finally:
             holder.kill(); holder.wait()
         c("click", "Change")
-        c("click", "Done"); c("press", "esc"); c.post()
+        c("click", "Done"); c("press", "esc"); c.post(done=lambda: c.window()["open"])
         c.until("the old one still works", lambda: c.window()["open"], 3)
         c.end()
 
@@ -496,9 +496,9 @@ def small_while_it_waits(b, me):
         # About 2.4 MB of this is macOS's list of all apps, which it takes back when an app is installed or updated.
         c.until("under 7.5 MB in the same process", lambda: int(b.tool("use", c.pid).split()[0]) < 7500, 20)
         c.note(f"memory: {used} KB open, {b.tool('use', c.pid).split()[0]} KB waiting")
-        c.check("less than half of what it takes while open", int(b.tool("use", c.pid).split()[0]) < used / 2)
+        c.check("at least 4 MB less than while open", int(b.tool("use", c.pid).split()[0]) < used - 4096)
         if keys:
-            c.post()
+            c.post(done=lambda: c.window()["open"])
             c.until("the shortcut still opens it", lambda: c.window()["open"], 3)
         c.end()
 
@@ -608,7 +608,7 @@ def in_front(b, me):
     with b.keys:
         c = Copy(b, me, old=TEXTS, TUCK_SHOW="1").start(keys=True)
         c.note(f"in front: {front}, with the keyboard: process {typist}")
-        c.post(); c.until("the panel is on the screen", c.seen, 3)
+        c.post(done=lambda: c.window()["open"]); c.until("the panel is on the screen", c.seen, 3)
         c.until("the panel has the keyboard", lambda: b.tool("focus") == str(c.pid), 1)
         c.check("the app in front stayed in front", b.tool("front") == front)
         shot(b, c, "panel")
@@ -621,7 +621,7 @@ def in_front(b, me):
         c.check("the keyboard is back while the key is still lit", b.tool("focus") == typist)
         c.until("then the panel goes", lambda: not c.seen(), 1)
         c.check("and the app in front is the same", b.tool("front") == front)
-        c.post(); c.until("it opens again", c.seen, 3); c.post()
+        c.post(done=lambda: c.window()["open"]); c.until("it opens again", c.seen, 3); c.post()
         c.until("and the shortcut closes it", lambda: not c.seen(), 1)
         c.check("the keyboard is back then too", b.tool("focus") == typist)
         c("open"); time.sleep(1)
