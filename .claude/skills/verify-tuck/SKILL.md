@@ -46,7 +46,7 @@ Each feature is a function in `features.py` and is described in [features/](feat
 
 - `c("press", "shift+q")` runs the command line, which presses keys, clicks and types inside the hidden window through the window's own handling.
 - `c.window()` is what the panel shows. `c.file("Q")` and `c.clipboard()` look at the disk and the clipboard, not at Tuck. Prefer them.
-- `c.post()` posts a real shortcut for the whole Mac: ⌃⌥⇧⌘F19, which types nothing. Hold `b.keys` while a copy listens to it.
+- `c.post()` posts a real shortcut for the whole Mac: ⌃⌥⇧⌘F14, which types nothing. Hold `b.keys` while a copy listens to it.
 - `b.tool("ax", c.pid, "Change Q")` presses a control by its name, as VoiceOver would.
 - `c.until(what, test)` waits for a result. Never sleep for one.
 - `c.check(what, fine)` writes yes or NO in the diary.

@@ -19,7 +19,7 @@ Settings changes ⌥T to other keys, and refuses those that are taken.
 Preconditions: an open screen.
 
 - **All of it.** `drive.py run shortcut`.
-- **Record.** `tuck press cmd+comma`, `tuck click Change`, `tuck press ctrl+alt+shift+cmd+f19`. Then `c.post()` opens the panel.
+- **Record.** `tuck press cmd+comma`, `tuck click Change`, `tuck press ctrl+alt+shift+cmd+f14`. Then `c.post()` opens the panel.
 - **Taken.** `tools hold 105 9e0000` keeps ⌃⌥⇧⌘F13, and Tuck refuses it.
 - **Proof.** `settings.png`, `recording.png`, `taken.png`.
 

@@ -10,22 +10,34 @@ Evidence goes to build/verified/<commit>/<feature>/. Copies and their folders ar
 --screen adds what can only be seen with a window in front and the keyboard in it. It needs an unlocked screen
 and a Mac that nobody has touched for two minutes. --wait starts by itself as soon as that is so.
 """
-import concurrent.futures, json, os, plistlib, shutil, subprocess, sys, tempfile, threading, time, traceback
+import concurrent.futures, fcntl, json, os, plistlib, shutil, subprocess, sys, tempfile, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-SHORTCUT = ("80", "9e0000")  # ⌃⌥⇧⌘F19, which no keyboard and no app has
+SHORTCUT = ("107", "9e0000")  # ⌃⌥⇧⌘F14. Another project’s checks press F16 to F20 the same way, so stay away from those.
 
 
 def sh(*words, **more):
     return subprocess.run([str(w) for w in words], capture_output=True, text=True, **more)
 
 
+class Keys:
+    """The shortcut belongs to the whole Mac, so only one copy in one run at a time listens to it."""
+
+    def __enter__(self):
+        held = open(tempfile.gettempdir() + "/tuck-verify-keys", "w")
+        fcntl.flock(held, fcntl.LOCK_EX)
+        self.held = held
+
+    def __exit__(self, *_):
+        self.held.close()
+
+
 class Bench:
     def __init__(self, app, out):
         self.app, self.exe, self.out = app, app + "/Contents/MacOS/tuck", out
         self.box, self.copies = tempfile.mkdtemp(prefix="tuck"), []
-        self.keys = threading.RLock()  # the shortcut belongs to the whole Mac, so one copy at a time listens to it
+        self.keys = Keys()
         self.tools = self.box + "/tools"
         made = sh("clang", "-O", "-fobjc-arc", "-Wno-deprecated-declarations", HERE + "/tools.m", "-framework", "AppKit", "-framework", "Carbon", "-o", self.tools)
         if made.returncode:
@@ -79,7 +91,7 @@ class Copy:
     def start(self, *words, keys=False):
         self.end()
         if keys:
-            self("settings", "shortcut", "ctrl+alt+shift+cmd+f19")
+            self("settings", "shortcut", "ctrl+alt+shift+cmd+f14")
         self.process = subprocess.Popen([self.bench.exe, *words], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/stderr.txt", "a"))
         self.until("it answers", lambda: self("window", fine=False)["ok"])
         return self

@@ -71,7 +71,7 @@ def quick_hand(b, me):
     with b.keys:
         # The shortcut's own keys stay held, so that a press that Tuck misses types nothing in the app in front.
         c, came = Copy(b, me, old=TEXTS), []
-        c("state"); c("settings", "shortcut", "ctrl+alt+shift+cmd+f19")
+        c("state"); c("settings", "shortcut", "ctrl+alt+shift+cmd+f14")
         for gap in (40, 70, 100, 150, 250) * 2:
             c.start("-rest")
             c.clipboard("nothing yet")
@@ -364,8 +364,8 @@ def shortcut(b, me):
         c.check("it waits for keys", c.has("Press the new keys"))
         c("press", "a")
         c.check("a bare letter is no shortcut", c.has("Press the new keys"))
-        c("press", "ctrl+alt+shift+cmd+f19")
-        c.check("the new one shows", c.has("⌃⌥⇧⌘F19"))
+        c("press", "ctrl+alt+shift+cmd+f14")
+        c.check("the new one shows", c.has("⌃⌥⇧⌘F14"))
         c("click", "Done"); c("press", "esc"); c.post()
         c.until("and works", lambda: c.window()["open"], 3)
         other = Copy(b, me, "holder")
@@ -373,10 +373,10 @@ def shortcut(b, me):
         holder.stdout.readline()
         try:
             c("press", "cmd+comma"); c("click", "Change"); c("press", "ctrl+alt+shift+cmd+f13")
-            c.check("one that another app keeps is refused, and the old one stays", c.has("F13 is used by another app, so ⌃⌥⇧⌘F19 stays"))
+            c.check("one that another app keeps is refused, and the old one stays", c.has("F13 is used by another app, so ⌃⌥⇧⌘F14 stays"))
             c.picture("taken")
             c("click", "Change"); c("press", "esc")
-            c.check("Esc keeps the old one", c.has("⌃⌥⇧⌘F19") and c.window()["screen"] == "settings")
+            c.check("Esc keeps the old one", c.has("⌃⌥⇧⌘F14") and c.window()["screen"] == "settings")
             c("click", "Change"); c("press", "ctrl+f7")
             c.check("so is one that macOS uses", c.has("⌃F7 is used by"))
         finally:
@@ -631,6 +631,8 @@ def pocket(b, me):
     c.start()
     c.until("it is in the menu bar", lambda: "“Tuck”" in b.tool("ax", c.pid), 3)
     open(c.dir + "/names.txt", "w").write(b.tool("ax", c.pid))
+    time.sleep(6)
+    c.note(f"memory while it waits in the menu bar: {b.tool('use', c.pid).split()[0]} KB")
     c.check("pressing it", b.tool("ax", c.pid, "Tuck", "bar") == "0")
     c.until("opens the panel", c.seen, 2)
     shot(b, c, "panel")

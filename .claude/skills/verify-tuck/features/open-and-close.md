@@ -19,7 +19,7 @@
 Preconditions: an open screen, as macOS sends no shortcuts while it is locked.
 
 - **All of it.** `drive.py run open-and-close`.
-- **Ten presses.** `c.post()` posts ⌃⌥⇧⌘F19 for the whole Mac. After each one both `tuck window` and the list of windows on the screen must have changed.
+- **Ten presses.** `c.post()` posts ⌃⌥⇧⌘F14 for the whole Mac. After each one both `tuck window` and the list of windows on the screen must have changed.
 - **Esc in a text.** `tuck press shift+q`, `tuck press esc`. The screen is `keys` and the panel is still open.
 
 ## Gotchas

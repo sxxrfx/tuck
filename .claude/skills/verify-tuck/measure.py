@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+from drive import Keys
 from features import TEXTS
 
 words = sys.argv[1:]
@@ -35,13 +36,13 @@ class App:
         entries = json.dumps([{"id": f"00000000-0000-0000-0000-{i:012}", "text": t} for i, t in enumerate(TEXTS)])
         open(home + ("/entries.json" if side == "old" else "/old.json"), "w").write(entries)
         self.home, self.out, self.board = home, home + ".out", "tuck-demo" if side == "old" else f"tuck-measure-{os.path.basename(home)}"
-        self.env = {**os.environ, "MallocSpaceEfficient": "1", "PROBE": self.out, "READY": self.out, "PROBE_NAME": os.path.basename(home)}
+        self.env = {**os.environ, "PROBE": self.out, "READY": self.out, "PROBE_NAME": os.path.basename(home)}
+        self.env.pop("MallocSpaceEfficient", None)  # The new one sets it and starts itself over, which belongs to its start time.
         if side == "old":
-            self.env.pop("MallocSpaceEfficient")
             self.env["TUCK_DEMO_DIR"] = home
         else:
             self.env |= {"TUCK_TEST": home + "/t", "TUCK_OLD": home + "/old.json", "TUCK_CLIPBOARD": self.board, "TUCK_PATIENCE": str(patience)}
-            self.ask("settings", "shortcut", "ctrl+alt+shift+cmd+f19" if probe or more else "ctrl+alt+shift+cmd+f16")
+            self.ask("settings", "shortcut", "ctrl+alt+shift+cmd+f14" if probe or more else "ctrl+alt+shift+cmd+f16")
         env = {**self.env, **({"DYLD_INSERT_LIBRARIES": f"{box}/{probe}"} if probe else {})}
         self.process = subprocess.Popen([EXE[side], *more], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.pid, _ = self.process.pid, running.append(self)
@@ -104,7 +105,7 @@ def presses(result):
         app.tell("flip", app.pid, "close") if side == "old" else app.ask("close")
     pair["old"].end()
     for _ in range(25):
-        came = tool("press", pair["new"].pid, 80, "9e0000", 2)
+        came = tool("press", pair["new"].pid, 107, "9e0000", 2)
         result["new"]["the shortcut until the panel is on the screen, ms"].append(float(came[1]) - float(came[0]) if came else None)
         time.sleep(.1)
         pair["new"].ask("close")
@@ -112,7 +113,7 @@ def presses(result):
     for _ in range(10):
         app = App("new", "-rest")
         time.sleep(.5)
-        came = tool("press", app.pid, 80, "9e0000", 2)
+        came = tool("press", app.pid, 107, "9e0000", 2)
         result["new"]["the shortcut until the panel is on the screen, after a long rest, ms"].append(float(came[1]) - float(came[0]) if came else None)
         app.end()
 
@@ -143,7 +144,8 @@ def main():
         [t.join() for t in waiting]  # Nothing else meanwhile: macOS tells every app when another one starts.
         starts(result)
         if not locked:
-            presses(result)
+            with Keys():
+                presses(result)
         load.append(os.getloadavg()[0])
     finally:
         for app in running:

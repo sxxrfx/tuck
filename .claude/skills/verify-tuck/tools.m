@@ -4,7 +4,7 @@
 //   born PID                   when it started, in ms since 1970
 //   board NAME [TEXT [private]]  what a named clipboard holds, or put a text on it
 //   post CODE FLAGS TIMES      a real key press for the whole Mac
-//   quick MS CODE              F19 and a while later a key, all with ⌃⌥⇧⌘ held
+//   quick MS CODE              F14 and a while later a key, all with ⌃⌥⇧⌘ held
 //   windows PID                its windows on the screen: x y width height layer number
 //   seen PID SECONDS           waits for a window on the screen, prints when it came
 //   flip PID WHAT SECONDS      sends WHAT to probe.m, prints when a window came or went
@@ -43,7 +43,7 @@ static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
 
 static int keyboard;
 static CGEventRef went(CGEventTapProxy p, CGEventType t, CGEventRef e, void *x) {
-    if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == 90) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
+    if (CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode) == 113) { keyboard = (int)CGEventGetIntegerValueField(e, kCGEventTargetUnixProcessID); CFRunLoopStop(CFRunLoopGetMain()); }
     return e;
 }
 
@@ -76,7 +76,7 @@ int main(int n, char **v) { @autoreleasepool {
         }
     } else if ([what isEqual:@"quick"]) {
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
-        int keys[] = {80, atoi(v[3])};
+        int keys[] = {107, atoi(v[3])};
         for (int i = 0; i < 4; i++) {
             CGEventRef e = CGEventCreateKeyboardEvent(s, keys[i % 2], i < 2); CGEventSetFlags(e, i % 2 ? 0x1e0000 : 0x9e0000);
             CGEventPost(kCGHIDEventTap, e);
@@ -115,12 +115,12 @@ int main(int n, char **v) { @autoreleasepool {
         for (id w in all) if (walk((__bridge AXUIElementRef)w, n > 3 ? @(v[3]) : nil, 0)) return 0;
         return n > 3;
     } else if ([what isEqual:@"focus"]) {
-        // Sends ⌃⌥⇧⌘F20, which does nothing anywhere, and reads from it to which process macOS gave it. Accessibility can't say it for every app.
+        // Sends ⌃⌥⇧⌘F15, which does nothing anywhere, and reads from it to which process macOS gave it. Accessibility can't say it for every app.
         CFMachPortRef tap = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly, CGEventMaskBit(kCGEventKeyDown), went, 0);
         if (!tap) { printf("not allowed\n"); return 2; }
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(0, tap, 0), kCFRunLoopCommonModes);
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
-        for (int down = 1; down >= 0; down--) { CGEventRef e = CGEventCreateKeyboardEvent(s, 90, down); CGEventSetFlags(e, 0x9e0000); CGEventPost(kCGHIDEventTap, e); }
+        for (int down = 1; down >= 0; down--) { CGEventRef e = CGEventCreateKeyboardEvent(s, 113, down); CGEventSetFlags(e, 0x9e0000); CGEventPost(kCGHIDEventTap, e); }
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, false);
         printf("%d\n", keyboard);
     } else if ([what isEqual:@"hold"]) {

@@ -17,7 +17,7 @@ The panel takes the keyboard while the app in front stays in front, and gives it
 Preconditions: `--screen`: an open screen that nobody touched for two minutes, and `TUCK_SHOW=1`.
 
 - **Run.** `drive.py run in-front --screen --wait 6` starts by itself when the screen is free.
-- **Who has the keyboard.** `tools focus` sends ⌃⌥⇧⌘F20, which does nothing, and reads from macOS which process got it.
+- **Who has the keyboard.** `tools focus` sends ⌃⌥⇧⌘F15, which does nothing, and reads from macOS which process got it.
 - **Proof.** `panel.png` has only Tuck's window, never what is behind it.
 
 ## Gotchas
