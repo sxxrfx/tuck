@@ -26,10 +26,11 @@ extension Window {
         case "type":
             guard let editor = firstResponder as? NSTextView else { return Commands.json(["ok": false, "error": "usage", "say": "There is no text box now."]) }
             editor.insertText(more.joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0))
-        case "click", "point":
+        case "click", "right-click", "point":
             guard let part = part(more.joined(separator: " ")) else { return Commands.json(["ok": false, "error": "name", "say": "There is no “\(more.joined(separator: " "))” now."]) }
             point(.mouseMoved, part.frame)
             if words[0] == "click" { point(.leftMouseDown, part.frame); point(.leftMouseUp, part.frame) }
+            if words[0] == "right-click" { point(.rightMouseDown, part.frame); point(.rightMouseUp, part.frame) }
         case "drag":
             guard more.count == 2, let from = part(more[0]), let to = part(more[1]) else { return Commands.json(["ok": false, "error": "usage", "say": "tuck drag KEY KEY"]) }
             point(.leftMouseDown, from.frame)

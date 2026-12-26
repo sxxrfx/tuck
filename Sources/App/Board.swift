@@ -144,7 +144,7 @@ final class Board: NSView, NSTextViewDelegate {
         if tuck.missing > 0 {
             row("\(tuck.missing) \(tuck.missing == 1 ? "text" : "texts") from the old Tuck \(tuck.missing == 1 ? "isn’t" : "aren’t") on a key") { middle in [button("Bring over", right: 620, y: middle - 15) { [tuck] in tuck.bringOver() }] }
         }
-        row("Tuck 2.0") { middle in [button("Quit Tuck", right: 620, y: middle - 15) { NSApp.terminate(nil) }] }
+        row("Tuck 2.0") { middle in [button("Quit Tuck", right: 620, y: middle - 15) { DispatchQueue.main.async { NSApp.terminate(nil) } }] }
         return parts + [button("Done", right: 626, isMain: true) { [tuck] in tuck.home() }]
     }
 

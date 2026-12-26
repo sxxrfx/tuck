@@ -1,4 +1,5 @@
-// Small things that drive.py needs to know from macOS.
+// Small things that the app's tests and measure.py need from macOS. With "-" it stays, reads its words from the input as lines of JSON, and ends each answer with a line of its own.
+//   paint PNG RECT…            for each "x,y,w,h" of a picture: its most common colour, and how much of it has another one in percent; for "x,y,w,h,RRGGBB" how much has that colour
 //   locked                     1 or 0, and for how many seconds nobody touched the Mac
 //   use PID                    memory in KB, processor time in ms, wake-ups by timers, wake-ups by interrupts
 //   born PID                   when it started, in ms since 1970
@@ -43,11 +44,14 @@ static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
 
 // macOS loses some posted presses on a busy Mac. So the tool listens to its own shortcut too, and says how many came.
 static int came;
+static EventHotKeyRef heard;
 static OSStatus hear(EventHandlerCallRef next, EventRef e, void *x) { came++; return noErr; }
 static void hearAlso(int code, unsigned long flags) {
-    static EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed}; EventHotKeyRef key; EventHotKeyID name = {'test', 1};
-    InstallEventHandler(GetEventDispatcherTarget(), hear, 1, &kind, 0, 0);
-    RegisterEventHotKey(code, (flags & 0x100000 ? cmdKey : 0) | (flags & 0x20000 ? shiftKey : 0) | (flags & 0x80000 ? optionKey : 0) | (flags & 0x40000 ? controlKey : 0), name, GetEventDispatcherTarget(), 0, &key);
+    static EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed}; static EventHandlerRef ear; EventHotKeyID name = {'test', 1};
+    if (!ear) InstallEventHandler(GetEventDispatcherTarget(), hear, 1, &kind, 0, &ear);
+    if (heard) UnregisterEventHotKey(heard);
+    came = 0;
+    RegisterEventHotKey(code, (flags & 0x100000 ? cmdKey : 0) | (flags & 0x20000 ? shiftKey : 0) | (flags & 0x80000 ? optionKey : 0) | (flags & 0x40000 ? controlKey : 0), name, GetEventDispatcherTarget(), 0, &heard);
 }
 static void rest(double ms, int enough) {
     for (double end = now() + ms; now() < end && came < enough;) { EventRef e; if (ReceiveNextEvent(0, 0, (end - now()) / 1e3, true, &e) == noErr) { SendEventToEventTarget(e, GetEventDispatcherTarget()); ReleaseEvent(e); } }
@@ -59,10 +63,32 @@ static CGEventRef went(CGEventTapProxy p, CGEventType t, CGEventRef e, void *x) 
     return e;
 }
 
-int main(int n, char **v) { @autoreleasepool {
+static void paint(NSBitmapImageRep *all, const char *where) {
+    int x, y, w, h, scale = (int)all.pixelsWide / 640; char want[8] = "";
+    sscanf(where, "%d,%d,%d,%d,%6s", &x, &y, &w, &h, want);
+    static int count[1 << 15]; memset(count, 0, sizeof count);
+    long wanted = strtol(want, 0, 16); int near = 0, total = 0, most = 0, last = 0;
+    for (int j = y * scale; j < (y + h) * scale; j++) for (int i = x * scale; i < (x + w) * scale; i++, total++) {
+        unsigned char *p = all.bitmapData + j * all.bytesPerRow + i * all.samplesPerPixel;
+        near += abs(p[0] - (int)(wanted >> 16)) + abs(p[1] - (int)(wanted >> 8 & 255)) + abs(p[2] - (int)(wanted & 255)) < 24;
+        int sort = p[0] >> 3 << 10 | p[1] >> 3 << 5 | p[2] >> 3;
+        if (++count[sort] > count[most]) { most = sort; last = p[0] << 16 | p[1] << 8 | p[2]; }
+    }
+    if (want[0]) printf("%.2f\n", near * 100.0 / total); else printf("%06x %.2f\n", last, 100 - count[most] * 100.0 / total);
+}
+
+static int once(int n, char **v) { @autoreleasepool {
     NSString *what = @(v[1]);
     int pid = n > 2 ? atoi(v[2]) : 0;
-    if ([what isEqual:@"locked"]) {
+    if ([what isEqual:@"paint"]) {
+        NSBitmapImageRep *file = [NSBitmapImageRep imageRepWithContentsOfFile:@(v[2])];
+        NSBitmapImageRep *all = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:0 pixelsWide:file.pixelsWide pixelsHigh:file.pixelsHigh bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        all = [all bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:all];
+        [file drawInRect:NSMakeRect(0, 0, file.pixelsWide, file.pixelsHigh)];
+        [NSGraphicsContext.currentContext flushGraphics];
+        for (int i = 3; i < n; i++) paint(all, v[i]);
+    } else if ([what isEqual:@"locked"]) {
         NSDictionary *s = CFBridgingRelease(CGSessionCopyCurrentDictionary());
         printf("%d %d\n", [s[@"CGSSessionScreenIsLocked"] intValue], (int)CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType));
     } else if ([what isEqual:@"use"]) {
@@ -76,7 +102,7 @@ int main(int n, char **v) { @autoreleasepool {
         NSPasteboard *b = [NSPasteboard pasteboardWithName:@(v[2])];
         if ([what isEqual:@"count"]) printf("%ld\n", b.changeCount);
         else if ([what isEqual:@"copied"]) { double end = now() + atof(v[4]) * 1e3; while (b.changeCount <= atol(v[3]) || ![b stringForType:NSPasteboardTypeString]) if (now() > end) return 1; printf("%.3f\n", now()); }
-        else if (n > 3) { [b clearContents]; [b setString:@(v[3]) forType:NSPasteboardTypeString]; if (n > 4) [b setString:@"" forType:@"org.nspasteboard.ConcealedType"]; }
+        else if (n > 3) { [b clearContents]; if (v[3][0]) [b setString:@(v[3]) forType:NSPasteboardTypeString]; if (n > 4) [b setString:@"" forType:@"org.nspasteboard.ConcealedType"]; }
         else { NSData *j = [NSJSONSerialization dataWithJSONObject:@{@"types": b.types ?: @[], @"text": [b stringForType:NSPasteboardTypeString] ?: @""} options:0 error:0]; fwrite(j.bytes, 1, j.length, stdout); }
     } else if ([what isEqual:@"post"]) {
         CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate);
@@ -151,3 +177,15 @@ int main(int n, char **v) { @autoreleasepool {
     }
     return 0;
 } }
+
+int main(int n, char **v) {
+    if (strcmp(v[1], "-")) return once(n, v);
+    char *line = 0; size_t room = 0; ssize_t got;
+    while ((got = getline(&line, &room, stdin)) > 0) @autoreleasepool {
+        NSArray *words = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:line length:got] options:0 error:0];
+        char *all[words.count + 1]; int count = 1;
+        for (NSString *word in words) all[count++] = (char *)word.UTF8String;
+        printf("\n\1%d\n", once(count, all)); fflush(stdout);
+    }
+    return 0;
+}

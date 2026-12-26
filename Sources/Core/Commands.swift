@@ -25,7 +25,7 @@ enum Commands {
       tuck type "some words"             into the text box
       tuck click "Change Q"              any name that `tuck window` lists
       tuck drag Q W                      with the pointer
-      tuck point Q | hold shift | hold nothing
+      tuck right-click Q | point Q | hold shift | hold nothing
       tuck screenshot FILE.png
     """
 
@@ -73,7 +73,7 @@ enum Commands {
             return json(["ok": true, "brought": arrival.brought, "left": arrival.left])
         case "start-empty": _ = try store.open(ignoringOld: true)
         case "settings": try change(more); return try state()
-        case "open", "close", "window", "quit", "press", "type", "click", "drag", "point", "hold", "screenshot":
+        case "open", "close", "window", "quit", "press", "type", "click", "right-click", "drag", "point", "hold", "screenshot":
             let full = words[0] == "screenshot" ? ["screenshot"] + more.map { $0.hasPrefix("/") ? $0 : Place.folder + "/" + $0 } : words
             switch Door.ask(full) {
             case .said(let answer): return answer
