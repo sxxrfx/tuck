@@ -27,7 +27,9 @@ final class Board: NSView, NSTextViewDelegate {
     let tuck: Tuck
     private(set) var parts: [Part] = []
     private(set) var focus: String?
-    private(set) lazy var editor = makeEditor()
+    /// Made for the first text that is changed, and kept here, as nothing else holds it while it isn't shown.
+    private var box: NSScrollView?
+    var editor: NSTextView? { box?.documentView as? NSTextView }
     private var hover: String?, pressed: String?, isShift = false
     private var drag: (key: Key, start: NSPoint, now: NSPoint)?
     private var shown = Tuck.Screen.keys
@@ -36,7 +38,6 @@ final class Board: NSView, NSTextViewDelegate {
         self.tuck = tuck
         super.init(frame: NSRect(origin: .zero, size: Self.size))
         wantsLayer = true
-        layer?.cornerRadius = 18
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
         setAccessibilityRole(.group)
         setAccessibilityLabel("Tuck")
@@ -61,7 +62,7 @@ final class Board: NSView, NSTextViewDelegate {
         if let focus, !parts.contains(where: { $0.name == focus }) { self.focus = nil }
         showEditor()
         shown = tuck.screen
-        setAccessibilityChildren(parts.filter { if case .rule = $0.look { false } else { true } }.map { Element($0, self) } + (editor.superview == nil ? [] : [editor.enclosingScrollView!]))
+        setAccessibilityChildren(parts.filter { if case .rule = $0.look { false } else { true } }.map { Element($0, self) } + (box?.superview == nil ? [] : [box!]))
         needsDisplay = true
     }
 
@@ -169,10 +170,24 @@ final class Board: NSView, NSTextViewDelegate {
 
     // MARK: Drawing
 
-    override func draw(_ dirty: NSRect) {
+    override var wantsUpdateLayer: Bool { true }
+    /// Hands macOS a finished picture. When a view draws in macOS's own way, the second time goes through the graphics chip, and that takes 60 MB.
+    override func updateLayer() {
+        let scale = window?.backingScaleFactor ?? 2, size = Self.size
+        guard let picture = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+        picture.translateBy(x: 0, y: size.height * scale)
+        picture.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: picture, flipped: true)
+        drawAll()
+        NSGraphicsContext.restoreGraphicsState()
+        (layer!.contents, layer!.contentsScale) = (picture.makeImage(), scale)
+    }
+
+    private func drawAll() {
         let paint = paint
-        paint.body.setFill()
-        bounds.fill()
+        round(bounds, 18, paint.body)
         for part in parts where drag.map({ part.isKey && part.frame == frame($0.key) }) != true { draw(part, paint) }
         if let drag, let part = parts.first(where: { $0.isKey && $0.frame == frame(drag.key) }) {
             let lift = NSAffineTransform()
@@ -348,7 +363,7 @@ final class Board: NSView, NSTextViewDelegate {
 
     // MARK: The text box
 
-    private func makeEditor() -> NSTextView {
+    private func makeBox() -> NSScrollView {
         let scroll = NSScrollView(frame: NSRect(x: 134, y: 14, width: 492, height: 328))
         let text = Editor(frame: NSRect(origin: .zero, size: scroll.contentSize))
         (scroll.hasVerticalScroller, scroll.autohidesScrollers, scroll.documentView, scroll.wantsLayer) = (true, true, text, true)
@@ -364,16 +379,17 @@ final class Board: NSView, NSTextViewDelegate {
         text.enabledTextCheckingTypes = 0
         (text.isContinuousSpellCheckingEnabled, text.isAutomaticQuoteSubstitutionEnabled, text.isAutomaticDashSubstitutionEnabled, text.isAutomaticTextReplacementEnabled, text.isAutomaticSpellingCorrectionEnabled) = (false, false, false, false, false)
         if #available(macOS 15, *) { text.writingToolsBehavior = .none }
-        return text
+        return scroll
     }
 
     private func showEditor() {
         guard case .editing(let key, _) = tuck.screen else {
-            if shown != tuck.screen, editorIsThere { editor.enclosingScrollView?.removeFromSuperview(); editor.string = ""; window?.makeFirstResponder(self) }
+            if shown != tuck.screen, let box, let editor { box.removeFromSuperview(); editor.string = ""; window?.makeFirstResponder(self) }
             return
         }
-        let scroll = editor.enclosingScrollView!, isNew = scroll.superview == nil
-        if isNew { addSubview(scroll); editorIsThere = true; editor.undoManager?.removeAllActions() }
+        let scroll = box ?? makeBox(), editor = scroll.documentView as! NSTextView, isNew = scroll.superview == nil
+        box = scroll
+        if isNew { addSubview(scroll); editor.undoManager?.removeAllActions() }
         (scroll.backgroundColor, editor.backgroundColor, editor.textColor, editor.insertionPointColor) = (paint.cap, paint.cap, paint.key, paint.go)
         editor.setAccessibilityLabel("Text on \(letter(key))")
         editor.setAccessibilityPlaceholderValue("Type or paste a text")
@@ -384,10 +400,9 @@ final class Board: NSView, NSTextViewDelegate {
         }
         if focus == nil { window?.makeFirstResponder(editor) }
     }
-    private var editorIsThere = false
 
     func textDidChange(_ notification: Notification) {
-        tuck.type(editor.string)
+        tuck.type(editor!.string)
     }
     func textView(_ text: NSTextView, doCommandBy command: Selector) -> Bool {
         switch command {

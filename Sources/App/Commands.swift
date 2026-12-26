@@ -166,7 +166,7 @@ extension Window {
         var state: [String: Any] = ["ok": true, "open": isVisible, "screen": tuck.screenName, "note": tuck.note.text, "names": board.parts.map(\.name).filter { !$0.isEmpty }, "on": board.parts.compactMap { if case .toggle(true) = $0.look { $0.name } else { nil } }]
         if let focus = board.focus { state["focus"] = focus }
         if let key = tuck.copied { state["copied"] = key.name }
-        if case .editing = tuck.screen { state["draft"] = tuck.draft; state["selected"] = (board.editor.string as NSString).substring(with: board.editor.selectedRange()) }
+        if case .editing = tuck.screen, let editor = board.editor { state["draft"] = tuck.draft; state["selected"] = (editor.string as NSString).substring(with: editor.selectedRange()) }
         return Commands.json(state)
     }
 

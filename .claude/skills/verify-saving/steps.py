@@ -95,7 +95,7 @@ def one_copy(b, like, before, name, change, now, undone, line):
             while b.run(there, word)["ok"] and len(walked) < 20:
                 walked.append(b.keys(there))
         # A change that was ended before it happened, and one that was made and not marked, must not make a mix of their neighbours.
-        b.expect(all(k in line for k in walked) and walked[-1] in line[-2:] and {} in walked, f"{where}: undo and redo went through {[short(k) for k in walked]}")
+        b.expect(all(k in line for k in walked) and {} in walked and walked[-1] in line[-2:], f"{where}: undo and redo went through {[short(k) for k in walked]}")
         shutil.rmtree(there, ignore_errors=True)
         if found == before:
             again = b.run(home, *change)

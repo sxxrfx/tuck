@@ -7,6 +7,9 @@
 //   quick MS CODE              F19 and a while later a key, all with ⌃⌥⇧⌘ held
 //   windows PID                its windows on the screen: x y width height layer number
 //   seen PID SECONDS           waits for a window on the screen, prints when it came
+//   flip PID WHAT SECONDS      sends WHAT to probe.m, prints when a window came or went
+//   changed NAME WHAT SECONDS  sends WHAT to probe.m, prints when the clipboard changed
+//   press PID CODE FLAGS SECONDS  a real key press; prints when it was sent and when a window came or went
 //   copied NAME COUNT SECONDS  waits until a clipboard changed after COUNT, prints when
 //   count NAME                 how often a clipboard changed
 //   front                      the app in front
@@ -18,6 +21,7 @@
 #import <Carbon/Carbon.h>
 #include <libproc.h>
 #include <mach/mach_time.h>
+#include <notify.h>
 #include <sys/time.h>
 
 static double now(void) { struct timeval t; gettimeofday(&t, 0); return t.tv_sec * 1e3 + t.tv_usec / 1e3; }
@@ -26,6 +30,7 @@ static NSArray *windows(int pid) {
     for (NSDictionary *w in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0))) if ([w[@"kCGWindowOwnerPID"] intValue] == pid) [mine addObject:w];
     return mine;
 }
+static BOOL isOpen(int pid) { @autoreleasepool { for (NSDictionary *w in windows(pid)) if ([w[@"kCGWindowBounds"][@"Width"] intValue] > 200) return YES; return NO; } }
 static id value(AXUIElementRef e, CFStringRef name) { CFTypeRef v = 0; AXUIElementCopyAttributeValue(e, name, &v); return CFBridgingRelease(v); }
 static BOOL walk(AXUIElementRef e, NSString *press, int depth) {
     id label = value(e, CFSTR("AXDescription")), title = value(e, CFSTR("AXTitle")), said = value(e, CFSTR("AXValue"));
@@ -76,6 +81,22 @@ int main(int n, char **v) { @autoreleasepool {
     } else if ([what isEqual:@"seen"]) {
         double end = now() + atof(v[3]) * 1e3;
         while (1) { @autoreleasepool { for (NSDictionary *w in windows(pid)) if ([w[@"kCGWindowBounds"][@"Width"] intValue] > 300) { printf("%.3f\n", now()); return 0; } } if (now() > end) return 1; usleep(200); }
+    } else if ([what isEqual:@"flip"]) {
+        BOOL was = isOpen(pid); double end = now() + atof(v[4]) * 1e3; notify_post(v[3]);
+        while (isOpen(pid) == was) if (now() > end) return 1;
+        printf("%.3f\n", now());
+    } else if ([what isEqual:@"changed"]) {
+        NSPasteboard *b = [NSPasteboard pasteboardWithName:@(v[2])]; NSInteger was = b.changeCount; double end = now() + atof(v[4]) * 1e3; notify_post(v[3]);
+        while (b.changeCount == was) if (now() > end) return 1;
+        printf("%.3f\n", now());
+    } else if ([what isEqual:@"press"]) {
+        CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStatePrivate); CGEventRef e[2];
+        for (int i = 0; i < 2; i++) { e[i] = CGEventCreateKeyboardEvent(s, atoi(v[3]), !i); CGEventSetFlags(e[i], strtoul(v[4], 0, 16)); }
+        BOOL was = isOpen(pid); double end = now() + atof(v[5]) * 1e3, sent = now(); CGEventPost(kCGHIDEventTap, e[0]);
+        while (isOpen(pid) == was && now() < end);
+        double seen = now(); CGEventPost(kCGHIDEventTap, e[1]); usleep(20000);
+        if (seen >= end) return 1;
+        printf("%.3f %.3f\n", sent, seen);
     } else if ([what isEqual:@"front"]) {
         printf("%s\n", NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String);
     } else if ([what isEqual:@"ax"]) {
