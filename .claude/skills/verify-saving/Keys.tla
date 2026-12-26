@@ -16,7 +16,8 @@ CONSTANTS Copies, Keys, Asks,
           OneStep,    \* two keys trade in one rename instead of two writes
           RecordFirst,\* the record for undo is on the disk before the change
           Settle,     \* "saved" is said only after the folder is on the disk
-          FillAside   \* the first folder is filled under another name
+          FillAside,  \* the first folder is filled under another name
+          Marks       \* undo and redo first mark what a killed one did without marking it
 
 None == "none"            \* an empty key
 Half == "half"            \* a file that was only written in part
@@ -27,9 +28,10 @@ VARIABLES disk,           \* what each key's file holds, or "no folder" before t
           past,           \* the folder states a power cut could bring back
           version, told,  \* number of changes made, and the last one the user was told about
           records,        \* the undo folder
-          lock, pc, job, asked
+          lock, pc, job, asked,
+          made            \* every change that was asked for and got a record or was made: what all keys held before and after it
 
-vars == <<disk, raw, tmp, filling, past, version, told, records, lock, pc, job, asked>>
+vars == <<disk, raw, tmp, filling, past, version, told, records, lock, pc, job, asked, made>>
 NoFolder == [k \in Keys |-> "no folder"]
 Empty == [k \in Keys |-> None]
 Old == [k \in Keys |-> IF k = 1 THEN "old" ELSE None] \* the first Tuck's file
@@ -40,7 +42,7 @@ Text(n) == ToString(n)
 
 Init == /\ disk = NoFolder /\ raw = {} /\ tmp = None /\ filling = {} /\ past = {[v |-> 0, d |-> NoFolder]}
         /\ version = 0 /\ told = 0 /\ records = {} /\ lock = None
-        /\ pc = [p \in Copies |-> "idle"] /\ job = [p \in Copies |-> NoJob] /\ asked = 0
+        /\ pc = [p \in Copies |-> "idle"] /\ job = [p \in Copies |-> NoJob] /\ asked = 0 /\ made = {}
 
 Go(p, to) == pc' = [pc EXCEPT ![p] = to]
 \* The disk changes in one step. Until it settles, a power cut can bring the state before it back.
@@ -78,14 +80,14 @@ Redo(p) == Ready(p) /\ Ask(p, [NoJob EXCEPT !.kind = "redo"])
 
 Back(p) == job[p].kind = "undo"
 Take(p) == /\ pc[p] = "wait" /\ (Lock => lock = None) /\ lock' = p /\ tmp' = None
-           /\ Go(p, IF job[p].kind \in {"undo", "redo"} THEN "pick" ELSE "compare")
+           /\ Go(p, IF job[p].kind \in {"undo", "redo"} THEN "finish" ELSE "compare")
            /\ UNCHANGED <<disk, raw, filling, past, version, told, records, job, asked>>
 Leave(p) == lock' = (IF lock = p THEN None ELSE lock)
 Refuse(p) == Leave(p) /\ Go(p, "idle") /\ job' = [job EXCEPT ![p] = NoJob]
 
 DoCompare(p) == /\ pc[p] = "compare"
                 /\ IF Compare /\ ~Holds(job[p].before, job[p].keys)
-                   THEN Refuse(p) ELSE Go(p, IF RecordFirst THEN "record" ELSE "write") /\ UNCHANGED <<lock, job>>
+                   THEN Refuse(p) ELSE Go(p, "finish") /\ UNCHANGED <<lock, job>>
                 /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, records, asked>>
 Newest == IF records = {} THEN 0 ELSE CHOOSE n \in {r.n: r \in records}: \A r \in records: r.n <= n
 Record(p) == /\ pc[p] = "record"
@@ -95,19 +97,27 @@ Record(p) == /\ pc[p] = "record"
                 \/ RecordFirst /\ Refuse(p) /\ UNCHANGED records \* the disk is full
              /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, asked>>
 
-(* Undo and redo look for the first record that isn't already done. *)
-Wanted(p) == {r \in records: r.done = Back(p)}
+(* The records are in the order of the changes. Undo takes the last one that is done, redo the one right after that. *)
+Last(rs) == IF \E r \in rs: r.done THEN CHOOSE r \in rs: r.done /\ \A o \in rs: o.done => o.n <= r.n ELSE [n |-> 0]
+Next1(rs) == {r \in rs: r.n > Last(rs).n /\ \A o \in rs: o.n > Last(rs).n => o.n >= r.n}
+Following(rs, redo) == IF redo THEN Next1(rs) ELSE {r \in rs: r.n = Last(rs).n}
+(* One killed before may have changed the keys without marking its record, or made a record and no change. *)
+Fixed(rs, isUndone) == LET r == Following(rs, isUndone) IN
+    {IF o \in r /\ Holds(IF isUndone THEN o.after ELSE o.before, o.keys) THEN [o EXCEPT !.done = isUndone] ELSE o: o \in rs}
+Redo1(p) == job[p].kind = "redo"
+Finish(p) == /\ pc[p] \in {"finish", "finish again"}
+             /\ records' = IF Marks THEN Fixed(records, IF pc[p] = "finish" THEN ~Redo1(p) ELSE Redo1(p)) ELSE records
+             /\ Go(p, IF pc[p] = "finish" THEN "finish again" ELSE IF job[p].kind \in {"undo", "redo"} THEN "pick" ELSE IF RecordFirst THEN "record" ELSE "write")
+             /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, lock, job, asked>>
 Pick(p) == /\ pc[p] = "pick"
-           /\ IF Wanted(p) = {} THEN Refuse(p) /\ UNCHANGED records
-              ELSE LET r == CHOOSE r \in Wanted(p): \A o \in Wanted(p): IF Back(p) THEN o.n <= r.n ELSE o.n >= r.n
+           /\ IF Following(records, Redo1(p)) = {} THEN Refuse(p)
+              ELSE LET r == CHOOSE r \in Following(records, Redo1(p)): TRUE
                        before == IF Back(p) THEN r.after ELSE r.before
                        after == IF Back(p) THEN r.before ELSE r.after
-                   IN IF Holds(after, r.keys)
-                      THEN records' = (records \ {r}) \cup {[r EXCEPT !.done = ~@]} /\ UNCHANGED <<lock, pc, job>>
-                      ELSE IF Compare /\ ~Holds(before, r.keys) THEN Refuse(p) /\ UNCHANGED records
+                   IN IF Compare /\ ~Holds(before, r.keys) THEN Refuse(p)
                       ELSE /\ job' = [job EXCEPT ![p] = [@ EXCEPT !.keys = r.keys, !.before = before, !.after = after, !.record = r.n]]
-                           /\ Go(p, "write") /\ UNCHANGED <<records, lock>>
-           /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, asked>>
+                           /\ Go(p, "write") /\ UNCHANGED lock
+           /\ UNCHANGED <<disk, raw, tmp, filling, past, version, told, records, asked>>
 
 Single(p) == Cardinality(job[p].keys) = 1
 Only(p) == CHOOSE k \in job[p].keys: TRUE
@@ -165,9 +175,11 @@ PowerCut == /\ (Cardinality(past) > 1 \/ raw # {})
             /\ UNCHANGED <<told, records, asked>>
 
 Step(p) == \/ Start(p) \/ Fill(p) \/ Filled(p) \/ Put(p) \/ Remove(p) \/ Trade(p) \/ Undo(p) \/ Redo(p)
-           \/ Take(p) \/ DoCompare(p) \/ Record(p) \/ Pick(p) \/ Write(p) \/ Written(p) \/ Change(p)
+           \/ Take(p) \/ DoCompare(p) \/ Record(p) \/ Finish(p) \/ Pick(p) \/ Write(p) \/ Written(p) \/ Change(p)
            \/ Mark(p) \/ DoSettle(p) \/ Tell(p) \/ Kill(p)
-Next == PowerCut \/ \E p \in Copies: Step(p)
+New(p) == job[p].kind \notin {"undo", "redo"} /\ ((pc[p] = "change" /\ pc'[p] # "idle" /\ disk' # disk) \/ (pc[p] = "record" /\ records' # records))
+Next == /\ PowerCut \/ \E p \in Copies: Step(p)
+        /\ made' = (IF \E p \in Copies: New(p) THEN made \cup {LET p == CHOOSE p \in Copies: New(p) IN <<disk, Mix(job[p].after, job[p].keys)>>} ELSE made)
 Spec == Init /\ [][Next]_vars
 
 ----------------------------------------------------------------------------
@@ -186,5 +198,9 @@ Asked(p) == /\ disk' = Mix(job[p].after, job[p].keys)
             /\ \E r \in records: r.keys = job[p].keys /\ {r.before, r.after} = {job[p].before, job[p].after}
 Arrives == disk = NoFolder /\ disk' = Old
 Survives == disk = disk' \/ \E was \in past: was.d = disk'
+
+\* Undo leads back to what all keys held before a change, and redo to what they held after it. Neither makes a mix that nobody asked for.
+\* A change that was killed before it was made can still be made with redo.
+InOrder == [][\A p \in Copies: (pc[p] = "change" /\ pc'[p] # "idle" /\ disk' # disk) => (Back(p) => <<disk', disk>> \in made) /\ (Redo1(p) => <<disk, disk'>> \in made)]_vars
 OnlyAsked == [][disk' # disk => Arrives \/ (\E p \in Copies: pc[p] = "change" /\ Asked(p)) \/ (PowerCut /\ Survives)]_vars
 =============================================================================

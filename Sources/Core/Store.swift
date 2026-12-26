@@ -58,27 +58,29 @@ final class Store {
         return try locked {
             forgetOldRecords()
             finishMarks(redo)
-            let names = Files.list(records).filter { $0.hasSuffix(redo ? ".undone" : ".done") }
-            for name in redo ? names : names.reversed() {
-                guard let record = record(name) else { continue }
-                let change = redo ? record : record.reversed
-                if try holds(change.after, on: change.keys) { mark(name, done: redo); continue } // Tuck was closed before it made the change.
-                guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
-                try perform(change)
-                mark(name, done: redo)
-                Files.settle(records)
-                return change
-            }
-            return nil
+            guard let name = next(redo), let record = record(name) else { return nil }
+            let change = redo ? record : record.reversed
+            guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
+            try perform(change)
+            mark(name, done: redo)
+            Files.settle(records)
+            return change
         }
     }
 
-    /// Tuck may have been closed between taking a change back, or making it again, and marking that.
-    private func finishMarks(_ redo: Bool) {
-        let names = Files.list(records)
-        guard let name = redo ? names.last(where: { $0.hasSuffix(".done") }) : names.first(where: { $0.hasSuffix(".undone") }), let record = record(name),
-              (try? holds(redo ? record.before : record.after, on: record.keys)) == true else { return }
-        mark(name, done: !redo)
+    /// The records are in the order of the changes. Undo takes the last one that is done, redo the one right after that.
+    private func next(_ redo: Bool) -> String? {
+        let names = Files.list(records), last = names.lastIndex { $0.hasSuffix(".done") }
+        return redo ? names.dropFirst(last.map { $0 + 1 } ?? 0).first : last.map { names[$0] }
+    }
+
+    /// Tuck may have been closed between a change to the keys and its mark, or between a record and its change.
+    private func finishMarks(_ redo: Bool = false) {
+        for isUndone in [!redo, redo] {
+            guard let name = next(isUndone), let record = record(name),
+                  (try? holds(isUndone ? record.after : record.before, on: record.keys)) == true else { continue }
+            mark(name, done: isUndone)
+        }
     }
     private func record(_ name: String) -> Change? {
         (try? Files.read("\(records)/\(name)")).flatMap { try? JSONDecoder().decode(Change.self, from: Data($0.utf8)) }
@@ -93,6 +95,7 @@ final class Store {
             forgetOldRecords()
             guard try holds(change.before, on: change.keys) else { throw changed(change.keys) }
             try Files.makeFolder(records)
+            finishMarks()
             let taken = Files.list(records), number = (taken.compactMap { Int($0.prefix(9)) }.max() ?? 0) + 1
             let record = "\(records)/\(String(repeating: "0", count: 9 - String(number).count))\(number).done"
             try Files.write(String(decoding: JSONEncoder().encode(change), as: UTF8.self), to: temporary)

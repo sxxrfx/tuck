@@ -5,7 +5,7 @@
 //   board NAME [TEXT [private]]  what a named clipboard holds, or put a text on it
 //   post CODE FLAGS TIMES      a real key press for the whole Mac
 //   quick MS CODE              F19 and a while later a key, all with ⌃⌥⇧⌘ held
-//   windows PID                its windows on the screen: x y width height layer
+//   windows PID                its windows on the screen: x y width height layer number
 //   seen PID SECONDS           waits for a window on the screen, prints when it came
 //   copied NAME COUNT SECONDS  waits until a clipboard changed after COUNT, prints when
 //   count NAME                 how often a clipboard changed
@@ -72,7 +72,7 @@ int main(int n, char **v) { @autoreleasepool {
             usleep(i ? 20000 : pid * 1000);
         }
     } else if ([what isEqual:@"windows"]) {
-        for (NSDictionary *w in windows(pid)) printf("%d %d %d %d %d\n", [w[@"kCGWindowBounds"][@"X"] intValue], [w[@"kCGWindowBounds"][@"Y"] intValue], [w[@"kCGWindowBounds"][@"Width"] intValue], [w[@"kCGWindowBounds"][@"Height"] intValue], [w[@"kCGWindowLayer"] intValue]);
+        for (NSDictionary *w in windows(pid)) printf("%d %d %d %d %d %d\n", [w[@"kCGWindowBounds"][@"X"] intValue], [w[@"kCGWindowBounds"][@"Y"] intValue], [w[@"kCGWindowBounds"][@"Width"] intValue], [w[@"kCGWindowBounds"][@"Height"] intValue], [w[@"kCGWindowLayer"] intValue], [w[@"kCGWindowNumber"] intValue]);
     } else if ([what isEqual:@"seen"]) {
         double end = now() + atof(v[3]) * 1e3;
         while (1) { @autoreleasepool { for (NSDictionary *w in windows(pid)) if ([w[@"kCGWindowBounds"][@"Width"] intValue] > 300) { printf("%.3f\n", now()); return 0; } } if (now() > end) return 1; usleep(200); }
@@ -81,7 +81,9 @@ int main(int n, char **v) { @autoreleasepool {
     } else if ([what isEqual:@"ax"]) {
         if (!AXIsProcessTrusted()) { printf("not allowed\n"); return 2; }
         AXUIElementRef app = AXUIElementCreateApplication(pid);
-        for (id w in value(app, CFSTR("AXWindows"))) if (walk((__bridge AXUIElementRef)w, n > 3 ? @(v[3]) : nil, 0)) return 0;
+        NSMutableArray *all = [NSMutableArray arrayWithArray:value(app, CFSTR("AXWindows")) ?: @[]];
+        id bar = value(app, CFSTR("AXExtrasMenuBar")); if (bar) [all addObject:bar];
+        for (id w in all) if (walk((__bridge AXUIElementRef)w, n > 3 ? @(v[3]) : nil, 0)) return 0;
         return n > 3;
     } else if ([what isEqual:@"focus"]) {
         AXUIElementRef all = AXUIElementCreateSystemWide(); CFTypeRef e = 0; pid_t p = 0;

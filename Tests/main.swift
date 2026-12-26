@@ -81,6 +81,50 @@ do {
     try Data("by hand".utf8).write(to: URL(fileURLWithPath: s.path(key("W"))))
     check("undo doesn't touch a text it doesn't know", code { _ = try s.undo() } == "changed" && (try! s.read(key("W"))) == "by hand")
 }
+
+// Undo and redo after Tuck was ended in the middle of a change
+do {
+    let q = key("Q"), w = key("W"), g = key("G")
+    func ended(_ body: (Store, String) throws -> Void) rethrows -> Store {
+        let s = fresh()
+        try body(s, s.home + "/undo/")
+        return s
+    }
+    let kept = area + "/kept"
+    var s = try ended { s, records in
+        try s.put("one", on: q, over: nil); _ = try s.undo()
+        try Files.write(Files.read(records + "000000001.undone")!, to: kept)
+        try s.put("two", on: w, over: nil)
+        rename(kept, records + "000000001.undone") // As if it was ended before this one was cleared away.
+    }
+    check("redo makes nothing that a later change replaced", try s.redone() == nil && s.read(q) == nil)
+
+    s = try ended { s, records in
+        try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil)
+        unlink(s.path(w)) // As if it was ended between the record and the change.
+        try s.put("three", on: g, over: nil)
+    }
+    _ = try s.undo()
+    check("redo skips a change that was never made", try s.redone() == ["G"] && s.read(w) == nil && s.read(g) == "three")
+
+    s = try ended { s, records in
+        try s.put("one", on: q, over: nil); try s.put("two", on: w, over: nil); _ = try s.undo()
+        rename(records + "000000002.undone", records + "000000002.done") // As if it was ended before the mark.
+        try s.put("three", on: g, over: nil)
+    }
+    _ = try s.undo()
+    check("undo skips one that was taken back", try s.undo()?.keys == ["Q"])
+
+    s = try ended { s, records in
+        try s.put("one", on: q, over: nil); try s.remove(q, seen: "one"); _ = try s.undo(); _ = try s.undo(redo: true)
+        rename(records + "000000002.done", records + "000000002.undone")
+        try s.put("three", on: g, over: nil)
+    }
+    _ = try s.undo(); _ = try s.undo()
+    check("a deleted text comes back although its record had the wrong mark", try s.read(q) == "one")
+}
+extension Store { func redone() throws -> [String]? { try undo(redo: true)?.keys } }
+
 do {
     let s = fresh()
     try s.put("one", on: key("Q"), over: nil)

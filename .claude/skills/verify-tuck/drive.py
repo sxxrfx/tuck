@@ -3,12 +3,12 @@
 
   drive.py doctor [--app PATH]             is this build worth driving?
   drive.py list                            every feature, one line each
-  drive.py run [FEATURE…] [--app PATH] [--out DIR] [--screen]
+  drive.py run [FEATURE…] [--app PATH] [--out DIR] [--screen] [--wait HOURS]
   drive.py try                             a copy that stays until Return, to look around by hand
 
 Evidence goes to build/verified/<commit>/<feature>/. Copies and their folders are gone at the end.
 --screen adds what can only be seen with a window in front and the keyboard in it. It needs an unlocked screen
-and a Mac that nobody has touched for a minute.
+and a Mac that nobody has touched for two minutes. --wait starts by itself as soon as that is so.
 """
 import concurrent.futures, json, os, plistlib, shutil, subprocess, sys, tempfile, threading, time, traceback
 
@@ -77,6 +77,7 @@ class Copy:
         return answer
 
     def start(self, *words, keys=False):
+        self.end()
         if keys:
             self("settings", "shortcut", "ctrl+alt+shift+cmd+f19")
         self.process = subprocess.Popen([self.bench.exe, *words], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/stderr.txt", "a"))
@@ -173,7 +174,7 @@ def main():
     if sh("git", "-C", REPO, "status", "--porcelain", "Sources", "scripts").stdout.strip():
         commit += "-changed"
     out = os.path.abspath(option("--out", f"{REPO}/build/verified/{commit}"))
-    screen = "--screen" in words
+    screen, patience = "--screen" in words, float(option("--wait", 0)) * 3600
     words = [w for w in words if w != "--screen"]
     sys.path.insert(0, HERE)
     sys.dont_write_bytecode = True
@@ -193,9 +194,13 @@ def main():
         if words[0] != "run" or not doctor(bench):
             return 1
         wanted = words[1:] or [n for n, (_, needs) in features.ALL.items() if not needs or screen]
-        if screen and (bench.locked() or bench.idle() < 60):
-            print("The screen is locked or someone is at the Mac, so nothing is shown now.")
-            return 3
+        if screen:
+            end = time.time() + patience
+            while bench.locked() or bench.idle() < 120:
+                if time.time() > end:
+                    print("The screen is locked or someone is at the Mac, so nothing is shown now.")
+                    return 3
+                time.sleep(5)
         results = {}
 
         def one(name):

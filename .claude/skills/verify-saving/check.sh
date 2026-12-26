@@ -3,17 +3,17 @@
 #   check.sh [WORK FOLDER]    needs Java and tla2tools 1.7.4 ($TLA, or ~/.cache/tla/tla2tools-1.7.4.jar)
 setopt no_bg_nice
 here=${0:A:h} work=${1:-$(mktemp -d)} tla=${TLA:-$HOME/.cache/tla/tla2tools-1.7.4.jar}
-guards=(Lock Compare Aside Flush OneStep RecordFirst Settle FillAside)
+guards=(Lock Compare Aside Flush OneStep RecordFirst Settle FillAside Marks)
 mkdir -p $work
 run() { # name, expected, copies, asks, the guard that is taken out
   local at=$work/$1; mkdir -p $at/states && cp $here/Keys.tla $at && cd $at
   { print -l "SPECIFICATION Spec" "CONSTANTS Copies = {$3} Keys = {1, 2} Asks = $4"
     for guard in $guards; do [[ $guard == $5 ]] && print "$guard = FALSE" || print "$guard = TRUE"; done
-    print -l "INVARIANTS Whole Kept" "PROPERTY OnlyAsked" "CHECK_DEADLOCK FALSE"; } > Keys.cfg
+    print -l "INVARIANTS Whole Kept" "PROPERTIES OnlyAsked InOrder" "CHECK_DEADLOCK FALSE"; } > Keys.cfg
   timeout ${LIMIT:-300} nice -n 10 java -Xmx1200m -XX:+UseParallelGC -Djava.io.tmpdir=$at/states -cp $tla tlc2.TLC -workers 2 -metadir states Keys.tla > out 2>&1
   local found="stopped early, see $at/out" mark=ok
   grep -q "No error has been found" out && found=holds
-  grep -qE "is violated|property .* violated" out && found="breaks: $(grep -oE '(Whole|Kept|OnlyAsked)[a-z ]* violated' out | head -1)"
+  grep -qE "is violated|property .* violated" out && found="breaks: $(grep -oE '(Whole|Kept|OnlyAsked|InOrder)[a-z ]* violated' out | head -1)"
   [[ $found == $2* ]] || mark=WRONG
   print "$mark  $1: $found, $(grep -o '[0-9,]* distinct states' out | tail -1)"
   rm -rf states
@@ -23,9 +23,9 @@ run() { # name, expected, copies, asks, the guard that is taken out
   run "two copies, three changes" holds "\"a\", \"b\"" $((3 + ${DEEP:-0})) "" &
   wait
   for guard in $guards; do
-    run "without $guard" breaks "\"a\", \"b\"" 2 $guard &
+    if [[ $guard == Marks ]] { run "without $guard" breaks "\"a\"" 4 $guard & } else { run "without $guard" breaks "\"a\", \"b\"" 2 $guard & }
     (( ++n % 3 )) || wait
   done
   wait
 } | tee $work/result.txt
-[[ $(grep -c '^ok' $work/result.txt) == 10 ]]
+[[ $(grep -c '^ok' $work/result.txt) == 11 ]]

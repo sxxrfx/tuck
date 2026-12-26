@@ -75,6 +75,7 @@ def quick_hand(b, me):
         for gap in (40, 70, 100, 150, 250) * 2:
             c.start("-rest")
             c.clipboard("nothing yet")
+            time.sleep(.4)
             b.tool("quick", gap, 21)
             end = time.time() + 1
             while c.clipboard().get("text") != TEXTS[3] and time.time() < end:
@@ -457,9 +458,10 @@ def small_while_it_waits(b, me):
         c.check("they are still there", c.window()["draft"].endswith("unfinished"))
         c("press", "esc", "esc")
         c.until("then it starts over", lambda: c("window", fine=False).get("waiting") is True, 6)
-        # macOS holds on to 2 MB of the start for some seconds.
-        c.until("under 5 MB in the same process", lambda: int(b.tool("use", c.pid).split()[0]) < 5000, 20)
+        # About 2.4 MB of this is macOS's list of all apps, which it takes back when an app is installed or updated.
+        c.until("under 7.5 MB in the same process", lambda: int(b.tool("use", c.pid).split()[0]) < 7500, 20)
         c.note(f"memory: {used} KB open, {b.tool('use', c.pid).split()[0]} KB waiting")
+        c.check("less than half of what it takes while open", int(b.tool("use", c.pid).split()[0]) < used / 2)
         if keys:
             c.post()
             c.until("the shortcut still opens it", lambda: c.window()["open"], 3)
@@ -549,19 +551,31 @@ def command_line(b, me):
 @feature(screen=True)
 def in_front(b, me):
     """With a window in front: the keyboard goes to the panel and back, and the app in front stays in front."""
-    front = b.tool("front")
+    front, typist = b.tool("front"), b.tool("focus")
     with b.keys:
         c = Copy(b, me, old=TEXTS, TUCK_SHOW="1").start(keys=True)
+        c.note(f"in front: {front}, with the keyboard: process {typist}")
         c.post(); c.until("the panel is on the screen", c.seen, 3)
-        time.sleep(.15)
+        c.until("the panel has the keyboard", lambda: b.tool("focus") == str(c.pid), 1)
         c.check("the app in front stayed in front", b.tool("front") == front)
-        c.check("the panel has the keyboard", b.tool("focus") == str(c.pid))
-        sh("screencapture", "-x", "-R", ",".join(b.tool("windows", c.pid).split()[:4]), c.dir + "/panel.png")
+        shot(b, c, "panel")
+        # A plain key is only sent while the panel has the keyboard, so it can't end up in another app.
+        c.check("still so", b.tool("focus") == str(c.pid))
         c.post("12", "0")
-        c.until("a real Q copies", lambda: c.clipboard()["text"] == TEXTS[5], 1)
-        c.until("the keyboard is back at once", lambda: b.tool("focus") != str(c.pid), .1)
+        c.until("a real Q copies", lambda: c.clipboard().get("text") == TEXTS[5], 1)
+        c.check("the keyboard is back while the panel is still green", b.tool("focus") == typist)
         c.until("then the panel goes", lambda: not c.seen(), 1)
+        c.check("and the app in front is the same", b.tool("front") == front)
+        c.post(); c.until("it opens again", c.seen, 3); c.post()
+        c.until("and the shortcut closes it", lambda: not c.seen(), 1)
+        c.check("the keyboard is back then too", b.tool("focus") == typist)
         c.end()
+
+
+def shot(b, c, name):
+    """Takes only Tuck's own window, never what is behind it."""
+    number = b.tool("windows", c.pid).splitlines()[0].split()[5]
+    c.check(f"a picture of the {name}", sh("screencapture", "-x", "-o", f"-l{number}", f"{c.dir}/{name}.png").returncode == 0)
 
 
 @feature(screen=True)
@@ -570,8 +584,13 @@ def pocket(b, me):
     c = Copy(b, me, old=TEXTS, TUCK_SHOW="1")
     c("settings", "pocket", "on")
     c.start()
-    c.until("it is in the menu bar", lambda: any(int(w.split()[3]) < 50 for w in b.tool("windows", c.pid).splitlines()), 3)
-    x, y, w, h = [w for w in b.tool("windows", c.pid).splitlines() if int(w.split()[3]) < 50][0].split()[:4]
-    sh("screencapture", "-x", "-R", f"{x},{y},{w},{h}", c.dir + "/pocket.png")
-    tree = b.tool("ax", c.pid)
+    c.until("it is in the menu bar", lambda: "“Tuck”" in b.tool("ax", c.pid), 3)
+    open(c.dir + "/names.txt", "w").write(b.tool("ax", c.pid))
+    c.check("pressing it", b.tool("ax", c.pid, "Tuck") == "0")
+    c.until("opens the panel", c.seen, 2)
+    shot(b, c, "panel")
+    b.tool("ax", c.pid, "Tuck")
+    c.until("and closes it", lambda: not c.seen(), 2)
+    c("settings", "pocket", "off")
+    c.until("switched off, it is gone", lambda: "“Tuck”" not in b.tool("ax", c.pid), 3)
     c.end()
