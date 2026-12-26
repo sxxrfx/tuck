@@ -77,7 +77,7 @@ class Bench:
             self.wrong.append(what)
 
     def each(self, work, tries):
-        with concurrent.futures.ThreadPoolExecutor(10) as pool:
+        with concurrent.futures.ThreadPoolExecutor(5) as pool:
             list(pool.map(lambda t: work(*t), tries))
 
 
@@ -223,7 +223,7 @@ def broken(name):
         assert text.count(good) == 1, name
         open(path, "w").write(text.replace(good, bad))
         every = [os.path.join(at, f) for at, _, files in os.walk(box + "/Sources") for f in files]
-        made = subprocess.run(["nice", "-n", "10", "swiftc", "-Onone", "-swift-version", "5", "-target", "arm64-apple-macos26.0", "-module-name", "Tuck", "-module-cache-path", REPO + "/build/made/cache", *every, "-o", box + "/tuck"], capture_output=True, text=True)
+        made = subprocess.run(["nice", "-n", "10", "swiftc", "-j6", "-Onone", "-swift-version", "5", "-target", "arm64-apple-macos26.0", "-module-name", "Tuck", "-module-cache-path", REPO + "/build/made/cache", *every, "-o", box + "/tuck"], capture_output=True, text=True)
         assert made.returncode == 0, made.stderr[-600:]
         return check(box + "/tuck")[0]
     finally:
@@ -234,7 +234,7 @@ if __name__ == "__main__":
     words = sys.argv[1:]
     if "--broken" in words:
         fine = True
-        for name, found in zip(BROKEN, concurrent.futures.ThreadPoolExecutor(3).map(broken, BROKEN)):
+        for name, found in ((name, broken(name)) for name in BROKEN):
             fine = fine and bool(found.wrong)
             print("ok  " if found.wrong else "NO  ", f"a copy that {name}: {len(found.wrong)} of {found.tries} checks fail, such as\n      " + "\n      ".join(found.wrong[:2]))
         sys.exit(not fine)

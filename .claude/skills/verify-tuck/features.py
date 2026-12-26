@@ -512,13 +512,14 @@ def one_at_a_time(b, me):
     c.until("and the first one opens", lambda: c.window()["open"], 3)
     app = subprocess.run(["osascript", "-e", f'tell application "System Events" to count (processes whose unix id is {c.pid})'], capture_output=True, text=True, timeout=10).stdout.strip()
     c.note(f"System Events sees {app} process")
-    many = [Copy(b, me, f"over{i}", TUCK_PATIENCE="5") for i in range(48)]
-    for each in many:
-        each.process = subprocess.Popen([b.exe], env=each.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(4)
-    c.check("48 copies start themselves over at once, and none takes itself for a second one", all(each.process.poll() is None for each in many))
-    for each in many:
-        each.end()
+    c.end()
+    look, seen = b.box + "/over.dylib", c.dir + "/over.txt"
+    sh("clang", "-O", "-dynamiclib", os.path.dirname(os.path.abspath(__file__)) + "/over.c", "-o", look)
+    open(seen, "w").close()
+    c = Copy(b, me, "over", TUCK_PATIENCE="2", DYLD_INSERT_LIBRARIES=look, OVER=seen).start()
+    c.until("it starts itself over", lambda: "-rest" in open(seen).read(), 10)
+    c.check("and lets go of its lock first, so it can’t take itself for a second one", "-rest free" in open(seen).read())
+    c.until("it still answers", lambda: c("window", fine=False).get("waiting") is True, 3)
 
 
 @feature

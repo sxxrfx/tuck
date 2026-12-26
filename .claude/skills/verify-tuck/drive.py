@@ -236,7 +236,7 @@ def main():
                 results[name] = {"proven": False, "why": f"{error}", "trace": traceback.format_exc().splitlines()[-3:]}
             print("ok " if results[name]["proven"] else "NO ", name, results[name].get("why", ""), flush=True)
         shown = [n for n in wanted if features.ALL[n][1]]
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
             list(pool.map(one, [n for n in wanted if n not in shown]))
         for name in shown:
             one(name)

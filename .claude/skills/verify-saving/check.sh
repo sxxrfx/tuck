@@ -10,7 +10,7 @@ run() { # name, expected, copies, asks, the guard that is taken out
   { print -l "SPECIFICATION Spec" "CONSTANTS Copies = {$3} Keys = {1, 2} Asks = $4"
     for guard in $guards; do [[ $guard == $5 ]] && print "$guard = FALSE" || print "$guard = TRUE"; done
     print -l "INVARIANTS Whole Kept" "PROPERTIES OnlyAsked InOrder RedoStays" "CHECK_DEADLOCK FALSE"; } > Keys.cfg
-  timeout ${LIMIT:-300} nice -n 10 java -Xmx1200m -XX:+UseParallelGC -Djava.io.tmpdir=$at/states -cp $tla tlc2.TLC -workers 2 -metadir states Keys.tla > out 2>&1
+  timeout ${LIMIT:-300} nice -n 10 java -XX:ActiveProcessorCount=2 -Xmx1200m -XX:+UseParallelGC -Djava.io.tmpdir=$at/states -cp $tla tlc2.TLC -workers 2 -metadir states Keys.tla > out 2>&1
   local found="stopped early, see $at/out" mark=ok
   grep -q "No error has been found" out && found=holds
   grep -qE "is violated|property .* violated" out && found="breaks: $(grep -oE '(Whole|Kept|OnlyAsked|InOrder|RedoStays)[a-z ]* violated' out | head -1)"

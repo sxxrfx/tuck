@@ -8,7 +8,7 @@ Twenty texts on the twenty keys under your left hand. Press ⌥T in any app, the
 | --- | --- |
 | <img src="assets/panel-dark.png" width="420" alt="The panel in dark mode: twenty keys, fourteen with a text"> | <img src="assets/panel-light.png" width="420" alt="The panel in light mode"> |
 
-Version 2 is not released yet. [Releases](https://github.com/sxxrfx/tuck/releases) has the first version, which is a list in the menu bar. To try this one, build it as described below.
+Version 2 is not released yet. [Releases](https://github.com/sxxrfx/tuck/releases) has the first version, a list in the menu bar, and [its page](https://github.com/sxxrfx/tuck/tree/v1.0#download) says how to install it. To try this one, build it as described below.
 
 It needs macOS 26 or later and has only been run on macOS 27.4 on Apple silicon.
 

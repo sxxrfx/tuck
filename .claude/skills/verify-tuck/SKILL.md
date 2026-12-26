@@ -64,7 +64,7 @@ While the screen is locked macOS delivers no shortcuts, shows no windows to othe
 ## Measure
 
 ```
-git worktree add --detach SOME/FOLDER pre-v2-2026-12-25     # once, then build the old app there with its own scripts
+git worktree add --detach SOME/FOLDER f66ed9a     # the last commit of the old app, once, then build the old app there with its own scripts
 .claude/skills/verify-tuck/measure.py SOME/FOLDER/build/Tuck.app --out build/measured.txt
 ```
 

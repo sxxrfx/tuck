@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Measures the old Tuck and the new one in turn, in the same way, on the same 14 made-up texts. About three minutes, of which half is waiting.
+"""Measures the old Tuck and the new one in turn, in the same way, on the same 14 made-up texts. About nine minutes, nearly all of it waiting: never more than three copies run at once.
 
-  measure.py OLD.app [--app PATH] [--out FILE]     OLD.app is built from the tag pre-v2-2026-12-25
+  measure.py OLD.app [--app PATH] [--out FILE]     OLD.app is built from commit f66ed9a
 
 While the screen is locked it measures only size, waiting and starting, as the shortcut is pressed for real. Both stay hidden and have folders and clipboards of their own.
 """
@@ -157,10 +157,9 @@ def main():
             result[side]["size, bytes"].append(sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(app) for f in files))
         waiting = [threading.Thread(target=rests, args=(result, side)) for _ in range(6) for side in APPS]
         waiting += [threading.Thread(target=one_use, args=(result,)) for _ in range(3)]
-        for thread in waiting:
-            thread.start()
-            time.sleep(.5)
-        [t.join() for t in waiting]  # Nothing else meanwhile: macOS tells every app when another one starts.
+        for three in range(0, len(waiting), 3):
+            [t.start() for t in waiting[three:three + 3]]
+            [t.join() for t in waiting[three:three + 3]]  # Nothing else meanwhile: macOS tells every app when another one starts.
         starts(result)
         if not locked:
             with Keys():

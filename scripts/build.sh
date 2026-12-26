@@ -5,7 +5,7 @@ app="build/Tuck 2.app" made=build/made slices=()
 rm -rf $app
 mkdir -p $made $app/Contents/MacOS $app/Contents/Resources
 for arch in ${=ARCHS:-arm64}; do
-  swiftc -Osize -swift-version 5 -target $arch-apple-macos26.0 -whole-module-optimization -module-name Tuck -module-cache-path $made/cache \
+  swiftc -j6 -Osize -swift-version 5 -target $arch-apple-macos26.0 -whole-module-optimization -module-name Tuck -module-cache-path $made/cache \
          -Xlinker -dead_strip -Xlinker -objc_stubs_small -Xlinker -no_exported_symbols Sources/Core/*.swift Sources/App/*.swift -o $made/tuck-$arch
   slices+=$made/tuck-$arch
 done
