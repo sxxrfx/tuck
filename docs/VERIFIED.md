@@ -1,14 +1,17 @@
 # Verified
 
-Checked at commit `a826350`, on the release build that `scripts/build.sh` makes from it, on 26 December 2026. All texts were made up.
+Checked at commit `cfd3c4c`, on the release build that `scripts/build.sh` makes from it, on 26 December 2026. All texts were made up.
 
 ## Every feature, in the real app
 
-`.claude/skills/verify-tuck/drive.py` drives hidden copies of the app and looks at the files and the clipboard, not only at what Tuck says. Each step, with its answer and its pictures, is in `build/verified/a826350/`, which stays on this Mac.
+`.claude/skills/verify-tuck/drive.py` drives hidden copies of the app and looks at the files and the clipboard, not only at what Tuck says. Each step, with its answer and its pictures, is in `build/verified/cfd3c4c/`, which stays on this Mac.
 
-22 of 24 are proven: Open and close, Copy a text, A quick hand, See the whole text, Put a text on a key, Change a text, Use what you copied, Delete and undo, Move and swap, Files changed by other programs, Texts from the old Tuck, Saving fails, A full disk, One at a time, Another shortcut, Settings, The letters of your keyboard, Light and dark, Arrows and Tab, Names for VoiceOver, The command line, Small while it waits.
+All 24 are proven. 22 of them were driven out of sight: Open and close, Copy a text, A quick hand, See the whole text, Put a text on a key, Change a text, Use what you copied, Delete and undo, Move and swap, Files changed by other programs, Texts from the old Tuck, Saving fails, A full disk, One at a time, Another shortcut, Settings, The letters of your keyboard, Light and dark, Arrows and Tab, Names for VoiceOver, The command line, Small while it waits.
 
-SCREEN
+Two need a window in front, and ran by themselves when nobody had touched the Mac for two minutes (`build/verified/67f9147/`, the same build):
+
+- **In front of other apps.** The panel takes the keyboard and the app you were in stays in front. A real press of Q copied, and the keyboard was back while the key was still lit.
+- **The pocket.** Pressing it opens and closes the panel. Switched off, it is gone.
 
 Not tried:
 
@@ -47,7 +50,7 @@ Three more turned up while driving the app:
 - Tuck ended when the disk was full.
 - On a busy Mac, Tuck could end when it started itself over to be small again: 14 of 264 times. Then ⌥T did nothing until Tuck was started again. The fixed one, run in turn with it, ended 0 of 264 times.
 
-After the last change to the app, the fix for that, everything above ran again.
+After the last change to the app, the fix for that, everything above ran again. The numbers are in `BUDGET.md`.
 
 ## What can still go wrong
 
