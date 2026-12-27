@@ -5,23 +5,39 @@ All texts in the tests are made up. The tests were written anew on 27 December 2
 | Part | What it proves | Last result |
 |---|---|---|
 | `Tests/Core` | Everything Tuck decides, says and saves, in one program on a made-up disk | 22 of 22 hold |
-| `Tests/App/run.py` | What only the real app can show: real presses, the clipboard, the drawn panel, starting over. Three hidden copies | 19 of 25 hold. The other six need an unlocked screen. |
+| `Tests/App/run.py` | What only the real app can show: real presses, the clipboard, the drawn panel, starting over. Three hidden copies | 25 of 25 hold, with the screen unlocked. On a locked one, six say “not now”. |
 | `verify-saving/check.sh` | Every order of steps in saving, on a model (TLA+), and that each of its ten guards is needed | holds |
+
+`./check` runs a part again when a file it reads has changed. That was tried with a file of each kind, 14 in all, and each ran its own parts and no others.
+
+## How long it takes
+
+| | Before | Now |
+|---|---|---|
+| Nothing changed | 811 s | 0.03 s |
+| After a small change in the core | 820 s | 20 s |
+| From nothing, with an empty cache | 1,086 s | 151 s |
+
+Before, the Mac was 60 to 21 % idle, and each part was timed once and added up. Now it was at least half idle at the start, and the time spent waiting for other work on this Mac isn’t in it. Of the 151 seconds, 41 build the app, 50 build and run the core's tests, 11 try the app and 49 go through the model of saving.
+
+## The test that sometimes failed
+
+"A key copies its whole text" failed in 5 of about 205 runs. Tuck had copied the right, whole text each time.
+
+- **What was seen:** the test's helper still had the text before, or nothing. In the four cases that were followed, the right one was there at the next look, 3 to 53 ms later, and it stayed.
+- **Why:** macOS gives every program a view of its own of the clipboard, and that view can lag. Small programs without Tuck showed it: 2 of 10,000 looks right after a copy got the text before. In one of these, a second program that looked at the same moment already had the new one.
+- **Now** the test waits until its view has moved on, and then compares the whole text. A lost, cut or wrong text fails as before.
+- **What it means for you:** a ⌘V sent by a program within milliseconds of the copy can paste the text before. That comes from macOS and not from Tuck.
+
+On the way, a real fault turned up and is fixed. Tuck put the private mark on the clipboard after the text, so a program that watches the clipboard saw the text without it in 10 of 40 copies. Now the mark goes first, and it was missing in 0 of 100.
 
 ## Still to do
 
-- **Run the app tests once with the screen unlocked.** Six need it: the shortcut, a quick key after it, another shortcut, no keys taken while closed, a full disk, and names for VoiceOver. An earlier form of these tests held on an unlocked screen.
-- **Find out why the test "a key copies its whole text" sometimes fails.** With faults planted that have nothing to do with it, it failed in 4 runs, all on an unlocked and busy Mac. The reason wasn't kept. It then held each time on a locked screen. It may be the test, or Tuck.
-- **Make the memory test stricter.** It doesn't notice when freed memory stays with Tuck.
-- **Try two faults again on an unlocked screen**: "A key right after the shortcut goes to the app in front" and "VoiceOver doesn’t hear whether a switch is on".
-- **Measure the times.** Before, on a Mac that was 21 to 60 % idle, each part once and added up: 811 s with nothing changed, 820 s after a small change, 1,086 s from nothing. The new times aren't measured yet, as the Mac was too busy.
-- **Show that a change to each kind of file runs its part again.** Only the other half is shown: what didn't change isn't run again.
-- **Checks on GitHub.** There are none yet.
-- **`measure.py`** was changed to use the new helper and hasn't run since. `BUDGET.md` still counts the lines of the code before the tests were rewritten.
+- **`measure.py`** was changed to use the new helper and hasn't run since, as it needs the panel in front of other apps. The numbers in `BUDGET.md` are from before the tests were rewritten.
 
 ## The planted faults
 
-73 faults were built into a copy of Tuck and switched on one at a time (`Tests/faults.py`). The new tests find 70, 38 of them in the core. One is missed and two are open, see above. The tests that were here before didn't run against these faults, so there is no comparison with them.
+73 faults were built into a copy of Tuck and switched on one at a time (`Tests/faults.py`). The new tests find all 73, 38 of them in the core. The tests that were here before didn't run against these faults, so there is no comparison with them.
 
 | The test | The faults it found |
 |---|---|
@@ -40,7 +56,7 @@ All texts in the tests are made up. The tests were written anew on 27 December 2
 | The core: the first Tuck’s texts arrive in their order, once, and its file stays as it is | Finder shows another file than the broken one. |
 | The core: the letters are the ones printed on the keyboard | A French keyboard shows & for 1. |
 | The app: the panel is drawn, light | ↓ goes to the wrong key. The key that copies doesn’t light up. The keys show no text. A switch that is on is drawn as off. Nobody sees where the arrows are. |
-| The app: it is small again a while after closing, in the same process, and never takes itself for a second copy | Two Tucks can run beside each other. Tuck starts itself over with unsaved words. |
+| The app: it is small again a while after closing, in the same process, and never takes itself for a second copy | Two Tucks can run beside each other. Tuck starts itself over with unsaved words. Freed memory stays with Tuck. |
 | The app: ⇧ and a key, the pencil and a right click open a text, and the usual keys change it | ⌘Z in the text box changes the keys. ⌘X and ⌘C in the text box leave out the private mark. What ⌘Z brings back isn’t saved. |
 | The app: every command works from a shell, without the app | A command that failed ends as if it had worked. Clipboard managers keep what Tuck copies. |
 | The app: it waits without a window, and nobody else can open its files | Others on this Mac can read the texts. Others on this Mac can give commands. |
@@ -51,15 +67,17 @@ All texts in the tests are made up. The tests were written anew on 27 December 2
 | The app: a command says when Tuck runs but doesn’t answer | A busy Tuck is reported as not running. |
 | The app: a disk that is really full costs nothing, and Tuck still starts | On a full disk Tuck doesn’t start. |
 | The app: starting Tuck a second time opens the first | Starting Tuck again shows nothing. |
-| The app: a key pressed 40 to 250 ms after the shortcut copies, before there is a window | The panel stays after a key copied. |
+| The app: a key pressed 40 to 250 ms after the shortcut copies, before there is a window | The panel stays after a key copied. A key right after the shortcut goes to the app in front. |
 | The app: closed, Tuck takes no key but its shortcut | For a moment after closing, Tuck still takes the keys. |
 | The app: an open panel follows the files | What another program writes into a file isn’t seen. |
 | The app: arrows, Tab and Return reach everything | Tab in the text box types a tab. |
-| The app: every control has a name, and VoiceOver can press it | The pencils have no name for VoiceOver. |
+| The app: every control has a name, and VoiceOver can press it | The pencils have no name for VoiceOver. VoiceOver doesn’t hear whether a switch is on. |
 | The app: the panel is drawn, dark | In the dark, the panel is light. |
 | The app: another shortcut works at once, and keys that are taken are refused | Another shortcut works only after a new start. |
 
-Writing the new tests showed four faults in Tuck itself, which are fixed: undo went on when it couldn't mark that it had begun, a folder or file that can't be read now counted as empty, a record could stay marked as going on, and a busy Tuck was reported as not running.
+“Freed memory stays with Tuck” was missed at first: the shell that ran the tests handed Tuck the very setting the fault takes away.
+
+Writing the new tests showed four more faults in Tuck itself, which are fixed: undo went on when it couldn't mark that it had begun, a folder or file that can't be read now counted as empty, a record could stay marked as going on, and a busy Tuck was reported as not running.
 
 ## Not tried
 

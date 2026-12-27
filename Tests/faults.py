@@ -112,13 +112,11 @@ def build():
     plant()
     for name in ("Tests", "scripts", "assets"):
         shutil.copytree(f"{REPO}/{name}", f"{AT}/{name}", dirs_exist_ok=True)
-    # The compiler's cache takes 300 MB: one is enough for both.
-    os.makedirs(REPO + "/build/made/cache", exist_ok=True)
+    # The compiler's cache takes 300 MB: one is enough for both, always by the same path, or its parts don't fit together.
+    cache = REPO + "/build/made/cache"
     os.makedirs(AT + "/build/made", exist_ok=True)
-    if not os.path.lexists(AT + "/build/made/cache"):
-        os.symlink(REPO + "/build/made/cache", AT + "/build/made/cache")
-    core = sh("zsh", "-c", "swiftc -Onone -swift-version 5 -module-cache-path build/made/cache Sources/Core/*.swift Sources/App/MacDisk.swift Tests/Core/*.swift -o build/made/tests", cwd=AT)
-    app = sh("scripts/build.sh", cwd=AT)
+    core = sh("zsh", "-c", "swiftc -Onone -swift-version 5 -module-cache-path $CACHE Sources/Core/*.swift Sources/App/MacDisk.swift Tests/Core/*.swift -o build/made/tests", cwd=AT, env={**os.environ, "CACHE": cache})
+    app = sh("scripts/build.sh", cwd=AT, env={**os.environ, "CACHE": cache})
     for said in (core, app):
         if said.returncode:
             raise SystemExit("\n".join(line for line in (said.stdout + said.stderr).splitlines() if "error" in line))
@@ -158,6 +156,8 @@ def main():
         build()
         print(f"{len(FAULTS)} faults planted and built in {time.time() - began:.0f} s")
     else:
+        if not os.path.exists(AT + "/build/Tuck 2.app/Contents/MacOS/tuck"):
+            raise SystemExit("Nothing is built, and a test that can't start finds nothing. First: Tests/faults.py build")
         missed, path = [], AT + "/found.json"
         found = json.load(open(path)) if os.path.exists(path) else {}
         for number in map(int, words[1:]) if words[1:] else range(1, len(FAULTS) + 1):

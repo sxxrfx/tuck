@@ -45,7 +45,8 @@ enum Hotkeys {
 
     static func `catch`(after shortcut: Shortcut) {
         guard caught.isEmpty else { return }
-        for held in shortcut.held & shiftKey != 0 ? [shortcut.held, 0, shiftKey] : [shortcut.held, 0, shiftKey, shortcut.held | shiftKey] {
+        // A hidden copy, in a test, leaves the plain keys to the person who is typing meanwhile.
+        for held in Place.isHidden ? [shortcut.held] : shortcut.held & shiftKey != 0 ? [shortcut.held, 0, shiftKey] : [shortcut.held, 0, shiftKey, shortcut.held | shiftKey] {
             // A hundred keys take macOS 10 to 30 ms, so the likely ones come first.
             for code in Key.codes + [kVK_Return, kVK_Escape, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow] where Shortcut(code: code, held: held) != shortcut {
                 if let key = register(code, held, id: UInt32(1 + code * 2 + (held & shiftKey != 0 && shortcut.held & shiftKey == 0 ? 1 : 0))) { caught.append(key) }

@@ -15,8 +15,10 @@ part() { # The name, "quick" or "heavy", what it reads, --, the command
 front=(); (( $+commands[in-front] )) && front=(in-front --)
 
 part "the core" quick Sources/Core Sources/App/MacDisk.swift Tests/Core scripts/test.sh -- scripts/test.sh
-[[ -d $app ]] || fresh=(--fresh)
-part "the build" quick Sources scripts/build.sh scripts/Info.plist assets -- scripts/build.sh &&
+# Not remembered but looked up: after going back to files that were built before, the app that is there is still the newer one.
+queue=(); (( $+commands[mission] )) && queue=(mission heavy --quick --)
+if [[ -z $fresh ]] && scripts/build.sh --is-built; then print "the app is built from these files"
+else $queue scripts/build.sh || { print "NO  the build"; failed=1; false }; fi &&
   part "the app" quick $app Tests/App -- $front python3 Tests/App/run.py
 if [[ -f ${TLA:-$HOME/.cache/tla/tla2tools-1.7.4.jar} ]]; then
   part "the model of saving" heavy $model/Keys.tla $model/check.sh -- $model/check.sh

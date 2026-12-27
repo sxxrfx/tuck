@@ -1,0 +1,24 @@
+# Proves that a fresh copy of the repository builds and holds on a clean Mac. What needs a person's Mac (the shortcut, names for VoiceOver) stays in ./check.
+name: check
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/*.png", LICENSE]
+  pull_request:
+    paths-ignore: ["**.md", "assets/*.png", LICENSE]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test.sh
+      - run: scripts/build.sh
+      - run: Tests/App/run.py every command works

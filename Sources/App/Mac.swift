@@ -40,11 +40,12 @@ enum Clipboard {
         return PasteboardCreate(Place.clipboard.map { $0 as CFString } ?? kPasteboardClipboard as CFString, &board) == noErr ? board : nil
     }()
 
+    /// The mark comes first. A program that watches the clipboard sees each step, and would keep a text that isn't marked yet.
     static func put(_ text: String) throws {
         let item = PasteboardItemID(bitPattern: 1)!, text = Data(text.utf8)
         guard let board, PasteboardClear(board) == noErr,
-              PasteboardPutItemFlavor(board, item, "public.utf8-plain-text" as CFString, text as CFData, []) == noErr,
-              PasteboardPutItemFlavor(board, item, "org.nspasteboard.ConcealedType" as CFString, Data() as CFData, []) == noErr
+              PasteboardPutItemFlavor(board, item, "org.nspasteboard.ConcealedType" as CFString, Data() as CFData, []) == noErr,
+              PasteboardPutItemFlavor(board, item, "public.utf8-plain-text" as CFString, text as CFData, []) == noErr
         else { throw Trouble(code: "clipboard", say: "macOS didn’t take the text. Try again.") }
     }
 }

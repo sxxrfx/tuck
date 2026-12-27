@@ -65,9 +65,10 @@ class Tuck:
 
     def __init__(self, box, name, app, seen, mac, keys=None, **env):
         self.home, self.old, self.exe, self.mac, self.keys, self.process = f"{box}/{name}", f"{box}/{name}.json", app + "/Contents/MacOS/tuck", mac, keys, None
-        self.board, self.seen, self.began = f"tuck-test-{os.path.basename(box)}-{name}", seen, time.time()
+        self.board, self.seen, self.looked, self.began = f"tuck-test-{os.path.basename(box)}-{name}", seen, 0, time.time()
         self.diary = open(f"{seen}/{name}.txt", "w")
         self.env = {**os.environ, "TUCK_TEST": self.home, "TUCK_OLD": self.old, "TUCK_CLIPBOARD": self.board, **env}
+        self.env.pop("MallocSpaceEfficient", None)  # Tuck sets it itself. A shell that hands it down hides it when Tuck doesn't.
         Tuck.all.append(self)
 
     def note(self, line):
@@ -148,6 +149,7 @@ class Tuck:
                 open(self.path(key), "w", newline="").write(text)
         self.settings(self.keys)
         self.mac("board", self.board, "")
+        self.looked = int(self.mac("count", self.board))
         self.do("open")
 
     def settings(self, keys):
@@ -166,6 +168,13 @@ class Tuck:
     @property
     def copied(self):
         return json.loads(self.mac("board", self.board))
+
+    def copy(self):
+        """What was copied since the last look, right or wrong. macOS gives every program a view of its own, and on a busy Mac it can lag:
+        of two programs that looked at the same moment, one still had the text before and its number. So this waits for the next number."""
+        until(lambda: int(self.mac("count", self.board)) > self.looked and self.copied["text"], "nothing arrives on the clipboard")
+        self.looked = int(self.mac("count", self.board))
+        return self.copied
 
     def closes(self):
         until(lambda: not self.window().get("open", True), "the panel doesn’t close by itself")
@@ -233,6 +242,18 @@ def test(lane, name, unlocked=False):
         LANES[lane].append((name, work, unlocked))
         return work
     return add
+
+
+grabbing = threading.Lock()
+
+
+def alone(work):
+    """For a moment after its shortcut a copy takes the letters of the whole Mac, so meanwhile no other test may press one."""
+    @functools.wraps(work)
+    def with_it(t):
+        with grabbing:
+            work(t)
+    return with_it
 
 
 # ———————————————————————————————————————— The panel, in one copy that starts once
@@ -307,12 +328,12 @@ def copies(t):
     for way, key, text in (("press e", "E", TEXTS[7]), ("press alt+r", "R", TEXTS[8]), ("click T", "T", TEXTS[9]), ("press 4", "4", long.strip()), ("press f", "F", lines), ("press b", "B", "x" * 1_000_000)):
         said = t.do("open", way)
         fine(said["copied"] == key, f"{way}: {key} isn’t lit")
-        got = t.copied
+        got = t.copy()
         fine(got["text"] == text, f"{way}: the clipboard has {got['text'][:80]!r}")
-        fine(PRIVATE in got["types"], f"{way}: clipboard managers would keep it: {got['types']}")
+        fine(got["types"][:1] == [PRIVATE], f"{way}: clipboard managers would see it before its mark: {got['types']}")
         t.closes()
     t.do("open", "press right", "press down", "press down", "press return")
-    fine(t.copied["text"] == TEXTS[10], "the arrows and Return copy something else")
+    fine(t.copy()["text"] == TEXTS[10], "the arrows and Return copy something else")
     t.do("open", "press esc")
     fine(not t("window")["open"], "Esc doesn’t close it")
     t.do("open", "press cmd+w")
@@ -349,14 +370,14 @@ def changes(t):
     t.do("press esc", "point W")
     fine(t.do("click Change W")["draft"] == TEXTS[6], "the pencil doesn’t open W")
     t.do("press cmd+a", "press cmd+x")
-    got = t.copied
+    got = t.copy()
     fine(t("window")["draft"] == "" and got["text"] == TEXTS[6] and PRIVATE in got["types"], f"⌘X cut {got}")
     fine(t.do("press cmd+z")["draft"] == TEXTS[6], "⌘Z doesn’t bring the words back")
     fine(t.do("press cmd+shift+z")["draft"] == "", "⇧⌘Z doesn’t take them away again")
     t.do("press esc")
     fine(t.file("W") == TEXTS[6], "Esc changed W")
     t.do("press shift+1", "press cmd+a", "press cmd+c")
-    got = t.copied
+    got = t.copy()
     fine(got["text"] == TEXTS[0] and PRIVATE in got["types"], f"⌘C copied {got}")
     fine(t.do("press right", "press delete")["draft"] == TEXTS[0][:-1], "⌫ doesn’t delete a letter")
     t.do("press cmd+comma")
@@ -438,7 +459,7 @@ def switches(t):
     t.do("click Stop", "click Change", "press esc")
     fine(t("window")["screen"] == "settings", "Esc while it waits for keys leaves Settings")
     t.do("click Change", "close", "open", "press q")
-    fine(t.copied["text"] == TEXTS[5], "closed while it waited for keys, it still takes them")
+    fine(t.copy()["text"] == TEXTS[5], "closed while it waited for keys, it still takes them")
     t.closes()
 
 
@@ -525,6 +546,7 @@ def quits(t):
 # ———————————————————————————————————————— Real presses, in one copy that starts itself over again and again
 
 @test("keys", "the shortcut opens the panel and closes it, also after Tuck started itself over", unlocked=True)
+@alone
 def shortcut(t):
     is_open = lambda: t.window().get("open") is True and t.mac("windows", t.process.pid) != ""
     for _ in range(2):
@@ -535,6 +557,7 @@ def shortcut(t):
 
 
 @test("keys", "a key pressed 40 to 250 ms after the shortcut copies, before there is a window", unlocked=True)
+@alone
 def quick(t):
     t.fresh()
     t("close")
@@ -563,17 +586,20 @@ def small(t):
     now = t.window()
     fine(now.get("waiting") is not True, "it started over and lost words that weren’t saved")
     fine(t.do("open")["draft"].endswith("unfinished"), "the words are gone")
-    starts = len(open(t.env["OVER"]).readlines())
+    # Its very first start, for the setting that gives memory back, comes before there is a lock.
+    starts = lambda: [line for line in open(t.env["OVER"]).read().splitlines() if line.startswith("-rest ")]
+    before = len(starts())
     t.do("press esc", "press esc")
     until(lambda: t.window().get("waiting"), "it doesn’t start itself over")
-    # About 2.4 MB of this is macOS's list of all apps, which it takes back when an app is installed or updated.
-    until(lambda: int(t.mac("use", t.process.pid).split()[0]) < min(7500, open_kb - 4096), f"it isn’t small: {t.mac('use', t.process.pid).split()[0]} KB, after {open_kb} KB")
-    t.note(f"memory: {open_kb} KB, then {t.mac('use', t.process.pid).split()[0]} KB")
-    over = open(t.env["OVER"]).read().splitlines()
-    fine(len(over) == starts + 1 and all(line.endswith(" free") for line in over), f"it kept its lock while it started over: {over}")
+    # It rests at 3.8 to 4.1 MB, and at 5.2 to 5.7 when freed memory stays with it. About 2.4 MB of both is macOS's list of all apps.
+    use = lambda: int(t.mac("use", t.process.pid).split()[0])
+    until(lambda: use() < min(4700, open_kb - 4096), f"it isn’t small: {use()} KB, after {open_kb} KB")
+    t.note(f"memory: {open_kb} KB, then {use()} KB")
+    fine(len(starts()) == before + 1 and set(starts()) == {"-rest free"}, f"it kept its lock while it started over: {starts()}")
 
 
 @test("keys", "another shortcut works at once, and keys that are taken are refused", unlocked=True)
+@alone
 def another(t):
     t.fresh()
     t.do("press cmd+comma")
@@ -625,7 +651,9 @@ def commands(t):
     code, said = ask("state")
     fine(code == 0 and said["keys"] == dict(zip(KEYS, TEXTS)) and said["running"] is False and said["folder"] == t.home, f"state says {said}")
     fine(ask("put", "Z", "-", input="from\nthe input\n") == (0, {"ok": True}) and t.file("Z") == "from\nthe input", f"Z has {t.file('Z')!r}")
-    fine(ask("copy", "z") == (0, {"ok": True}) and t.copied["text"] == "from\nthe input" and PRIVATE in t.copied["types"], f"copied is {t.copied}")
+    fine(ask("copy", "z") == (0, {"ok": True}), "copying says that it failed")
+    got = t.copy()
+    fine(got["text"] == "from\nthe input" and got["types"][:1] == [PRIVATE], f"copied is {got}")
     code, said = ask("put", "B", "-", input=b"caf\xe9", raw=True)
     fine(code == 1 and said["error"] == "unreadable" and t.file("B") is None, f"bytes that aren’t text: {said}")
     code, said = ask("put", "B", "-", input="x" * 1_000_001)
@@ -662,6 +690,7 @@ def silent(t):
 
 
 @test("shell", "closed, Tuck takes no key but its shortcut", unlocked=True)
+@alone
 def lets_go(t):
     t.run("settings", "shortcut", "ctrl+alt+shift+cmd+f15")
     t.start("-rest")
