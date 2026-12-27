@@ -21,4 +21,4 @@ jobs:
           persist-credentials: false
       - run: scripts/test.sh
       - run: scripts/build.sh
-      - run: Tests/App/run.py every command works
+      - run: python3 Tests/App/run.py every command works
