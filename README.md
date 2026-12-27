@@ -60,11 +60,11 @@ Needs the Xcode command line tools with Swift 6.2 or later.
 ```sh
 scripts/build.sh                        # build/Tuck 2.app for Apple silicon
 ARCHS="arm64 x86_64" scripts/build.sh   # for Intel too, not tried on one
-scripts/test.sh                         # the tests for saving
+./check                                 # every test of what changed since it last passed; --fresh for all
 swift scripts/icon.swift                # draws the icon again from assets/icon.svg
 ```
 
-[docs/DECISIONS.md](docs/DECISIONS.md) says why it is built this way. `.claude/skills` has two checks that drive the real app: `verify-tuck` for every feature and `verify-saving` for the promise that no text is lost.
+[docs/DECISIONS.md](docs/DECISIONS.md) says why it is built this way. [docs/VERIFIED.md](docs/VERIFIED.md) says what is tested and what isn't. `.claude/skills` says how to drive the real app out of sight (`verify-tuck`) and how the promise that no text is lost is checked (`verify-saving`).
 
 ## License
 

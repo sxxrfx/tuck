@@ -1,6 +1,6 @@
 ---
 name: verify-saving
-description: "Prove that Tuck never loses a saved text or puts it on another key by itself: a TLA+ model of saving, undo, the first start and two copies at once, and a run that ends, pauses and starves the real program at every step. Use after any change to Sources/Core/Store.swift or Files.swift, to the names or format of files in Tuck's folder, or when someone reports a lost, doubled or moved text."
+description: "Prove that Tuck never loses a saved text or puts it on another key by itself: a TLA+ model of saving, undo, the first start and two copies at once, and a walk that ends, starves and interrupts the real code at every call to a made-up disk. Use after any change to Sources/Core/Store.swift or Files.swift, to the names or format of files in Tuck's folder, or when someone reports a lost, doubled or moved text."
 ---
 
 # Verify saving
@@ -12,14 +12,14 @@ description: "Prove that Tuck never loses a saved text or puts it on another key
 ## Run it
 
 ```
-.claude/skills/verify-saving/check.sh           # the model, and each guard taken out: about a minute
-.claude/skills/verify-saving/steps.py           # the real program at every step: one to two minutes
-.claude/skills/verify-saving/steps.py --broken  # three broken copies of the real code, which must fail
+scripts/test.sh                          # the core's tests; the last one walks through saving: seconds
+                                         # STATES, KINDS and SEED in the environment take that walk further
+.claude/skills/verify-saving/check.sh    # the model, and each guard taken out: about a minute
 ```
 
 `check.sh` needs Java and `tla2tools` 1.7.4 at `~/.cache/tla/` or in `$TLA`. Its files go to a temporary folder and are deleted. Every line has to begin with `ok`. A line that says it stopped early proves nothing.
 
-Two tools, because there are two questions. Whether events can happen in a bad order is one for a model checker, which tries every order. Whether the code does what the model says is one for the code: `step.c` is loaded into the release build and ends it before each of its calls to the disk, lets that call fail as on a full disk, writes only half, or pauses it while another copy makes a change.
+Two tools, because there are two questions. Whether events can happen in a bad order is one for a model checker, which tries every order. Whether the code does what the model says is one for the code: `Tests/Core/Saving.swift` runs `Sources/Core` on a made-up disk that ends it before each call, lets that call fail as on a full disk, writes only half, cuts the power, or lets another copy make a change meanwhile.
 
 ## What is checked
 
@@ -45,20 +45,20 @@ Each guard in the code has a switch in the model. With the switch off the model 
 | `Marks` | `.now` on a record while its change is going on, and `tidyRecords` |
 | `Late` | `tidyRecords` forgets what was taken back only after a newer change was made |
 
-`steps.py` checks on the real files that after each try the keys hold the state before the change or after it, that the answer was true, that undo and redo walk through states that were really there, and that the same change still works.
+The walk checks that after each try the keys hold the state before the change or after it, that the answer was true, that undo and redo walk through states that were really there, and that the same change still works.
 
 ## Bounds, and what is left out
 
 - The model has two keys. One copy makes up to four changes, or two copies make three. `DEEP=1` adds one. Kills and power cuts can happen at any point.
-- `steps.py` ends the program between its calls to the disk. It can't cut the power, so that a flushed file survives rests on macOS keeping its word about `F_BARRIERFSYNC` and `F_FULLFSYNC`.
+- The made-up disk does what macOS promises: what was flushed survives a power cut, and a rename happens whole or not at all. `the made-up disk does what a real one does` compares it with the real disk, except for power cuts.
 - Two copies are paused at each step of one while the other makes a whole change. Other orders of two copies are only in the model.
 - Left out: other programs that write into the files in the same instant, disks that are not APFS or HFS+, records of more than a day ago, and that a person overlooks a message.
 
 ## When something fails
 
 1. Read a model result with the pstack `/statechart` skill. It tells the shortest path to a failure in plain words, and draws how the system moves when all is well.
-2. Do the same steps with the real program: `STEP_AT` and `STEP_DO` in `step.c` stop it at one call. If the files are wrong, it is a bug in the code. Fix it there, and keep the model.
-3. If the real program can't take those steps, the model is wrong. Correct the action to match the lines of code it stands for. Never weaken one of the five promises to get a pass.
+2. Do the same steps in `Tests/Core/Saving.swift`, on the real code. If the files are wrong, it is a bug in the code. Fix it there, and keep the model.
+3. If the real code can't take those steps, the model is wrong. Correct the action to match the lines of code it stands for. Never weaken one of the five promises to get a pass.
 4. If the change was intended, change the model with the code, and check that each switch still breaks it.
 
 ## What this covers
@@ -72,5 +72,5 @@ Confirmed to describe the code at commit `843e8a7`. Move that forward only after
 | DoCompare, Record, Mark, Tell | `Store.make`, `mark` |
 | Pick, AsBefore | `Store.undo` |
 | Write, Written, Change, DoSettle | `Store.perform`, `Files.write`, `Files.settle` |
-| `steps.py` | all of the above in the release build, through the command line |
-| `Tests/main.swift` | odd texts, odd files, too many texts, records of a day ago |
+| `Tests/Core/Saving.swift` | all of the above in the real code, at each call to the disk |
+| `Tests/Core/Panel.swift`, `Words.swift` | odd texts, odd files, too many texts, records of a day ago |

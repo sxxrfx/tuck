@@ -5,14 +5,13 @@
 
 While the screen is locked it measures only size, waiting and starting, as the shortcut is pressed for real. Both have folders and clipboards of their own. The old one can't open its panel out of sight, so ask the person at this Mac first.
 """
-import json, os, statistics, subprocess, sys, tempfile, shutil, threading, time
+import fcntl, json, os, statistics, subprocess, sys, tempfile, shutil, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-sys.path.insert(0, HERE)
+sys.path.insert(0, REPO + "/Tests/App")
 sys.dont_write_bytecode = True
-from drive import Keys
-from features import TEXTS
+from run import TEXTS
 
 words = sys.argv[1:]
 option = lambda name, usual: words[words.index(name) + 1] if name in words else usual
@@ -147,8 +146,8 @@ def one_use(result):
 
 
 def main():
-    for source, kind, name in (("tools.m", [], "tools"), ("probe.m", ["-dynamiclib"], "probe.dylib"), ("ready.c", ["-dynamiclib"], "ready.dylib")):
-        subprocess.run(["clang", "-O", *(["-fobjc-arc"] if source.endswith("m") else []), "-w", *kind, f"{HERE}/{source}", *(["-framework", "AppKit", "-framework", "Carbon"] if source.endswith("m") else ["-framework", "CoreFoundation"]), "-o", f"{box}/{name}"], check=True)
+    for source, kind, name in ((REPO + "/Tests/App/mac.m", [], "tools"), (HERE + "/probe.m", ["-dynamiclib"], "probe.dylib"), (HERE + "/ready.c", ["-dynamiclib"], "ready.dylib")):
+        subprocess.run(["clang", "-O", *(["-fobjc-arc"] if source.endswith("m") else []), "-w", *kind, source, *(["-framework", "AppKit", "-framework", "Carbon"] if source.endswith("m") else ["-framework", "CoreFoundation"]), "-o", f"{box}/{name}"], check=True)
     locked = tool("locked")[0] == "1"
     from collections import defaultdict
     result, load = {"old": defaultdict(list), "new": defaultdict(list)}, [os.getloadavg()[0]]
@@ -162,7 +161,8 @@ def main():
             [t.join() for t in waiting[three:three + 3]]  # Nothing else meanwhile: macOS tells every app when another one starts.
         starts(result)
         if not locked:
-            with Keys():
+            with open(tempfile.gettempdir() + "/tuck-verify-keys", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)  # The shortcuts belong to the whole Mac. The app tests wait here too.
                 presses(result)
         load.append(os.getloadavg()[0])
     finally:

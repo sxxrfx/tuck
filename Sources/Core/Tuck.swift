@@ -1,5 +1,4 @@
-import AppKit
-import ServiceManagement
+import Foundation
 
 final class Tuck {
     enum Held: Equatable {
@@ -221,7 +220,7 @@ final class Tuck {
 
     func showFiles() {
         let path = screen == .unreadable ? store.old! : store.path(Key.all.first { held[$0.index] != .empty } ?? Key.all[0])
-        if Place.test == nil { NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: store.home) } else { note = Note(text: "Finder would show \(path)"); changed() }
+        if !Place.show(path) { note = Note(text: "Finder would show \(path)"); changed() }
     }
 
     func reload() {
@@ -239,26 +238,4 @@ final class Tuck {
     }
 
     private func name(_ key: Key) -> String { letters[key.index] }
-}
-
-enum Copied {
-    static let board = Place.clipboard.map { NSPasteboard(name: .init($0)) } ?? .general
-    private static var isPrivate: Bool { board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true }
-
-    static var isOpen: Bool { Place.clipboard != nil || board.accessBehavior == .alwaysAllow }
-    static var isThere: Bool { !isPrivate && board.availableType(from: [.string]) != nil }
-    static var text: String? { isThere ? board.string(forType: .string).map(\.tidy).flatMap { $0.isEmpty ? nil : $0 } : nil }
-}
-
-enum Login {
-    private static let pretended = Place.home + "/login"
-    static var isOn: Bool { Place.test == nil ? SMAppService.mainApp.status == .enabled : access(pretended, F_OK) == 0 }
-    static func set(_ on: Bool) throws {
-        guard Place.test == nil else {
-            unlink(pretended)
-            return try on ? Files.write("", to: pretended) : ()
-        }
-        do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
-        catch { throw Trouble(code: "login", say: "macOS didn’t allow it. Look under Login Items in System Settings.") }
-    }
 }

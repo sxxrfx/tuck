@@ -15,25 +15,24 @@ struct Trouble: Error, Equatable {
 
 enum Files {
     static func read(_ path: String) throws -> String? {
-        let file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        let file = Disk.open(path, O_RDONLY | O_NONBLOCK)
         guard file >= 0 else {
             if errno == ENOENT { return nil }
-            throw Trouble(code: "unreadable", say: "Tuck can’t read \(path).")
+            throw Trouble.disk()
         }
-        defer { close(file) }
-        var facts = stat()
-        guard fstat(file, &facts) == 0, facts.st_mode & S_IFMT == S_IFREG,
-              let text = String(validatingUTF8Bytes: try bytes(of: file, size: Int(facts.st_size), path))
+        defer { Disk.close(file) }
+        guard let size = Disk.size(file) else { throw Trouble.disk() }
+        guard size >= 0, let text = String(validating: try bytes(of: file, size: size), as: UTF8.self)
         else { throw Trouble(code: "unreadable", say: "Tuck can’t read \(path).") }
         return text
     }
 
-    private static func bytes(of file: Int32, size: Int, _ path: String) throws -> [UInt8] {
+    private static func bytes(of file: Int32, size: Int) throws -> [UInt8] {
         var all = [UInt8](repeating: 0, count: size), have = 0
         while have < size {
-            let got = all.withUnsafeMutableBytes { Darwin.read(file, $0.baseAddress! + have, size - have) }
+            let got = all.withUnsafeMutableBytes { Disk.read(file, UnsafeMutableRawBufferPointer(rebasing: $0[have...])) }
             if got < 0, errno == EINTR { continue }
-            guard got >= 0 else { throw Trouble(code: "unreadable", say: "Tuck can’t read \(path).") }
+            guard got >= 0 else { throw Trouble.disk() }
             if got == 0 { break }
             have += got
         }
@@ -42,46 +41,45 @@ enum Files {
 
     /// Writes a new file that is wholly on the disk before anything after it is.
     static func write(_ text: String, to path: String) throws {
-        let file = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        let file = Disk.open(path, O_WRONLY | O_CREAT | O_EXCL)
         guard file >= 0 else { throw Trouble.disk() }
         do {
             var text = text
             try text.withUTF8 { all in
                 var rest = UnsafeRawBufferPointer(all)[...]
                 while !rest.isEmpty {
-                    let wrote = Darwin.write(file, rest.base!, rest.count)
+                    let wrote = Disk.write(file, UnsafeRawBufferPointer(rebasing: rest))
                     if wrote < 0, errno == EINTR { continue }
                     guard wrote > 0 else { throw Trouble.disk() }
                     rest = rest.dropFirst(wrote)
                 }
             }
-            guard fcntl(file, F_BARRIERFSYNC) == 0 || fsync(file) == 0 else { throw Trouble.disk() }
-            guard close(file) == 0 else { throw Trouble.disk() }
+            guard Disk.flush(file, F_BARRIERFSYNC) == 0 || Disk.flush(file, nil) == 0 else { throw Trouble.disk() }
+            guard Disk.close(file) == 0 else { throw Trouble.disk() }
         } catch {
-            close(file)
-            unlink(path)
+            Disk.close(file)
+            Disk.unlink(path)
             throw error
         }
     }
 
     /// Waits until everything done in a folder so far would survive a power cut.
     static func settle(_ folder: String) {
-        let file = open(folder, O_RDONLY | O_CLOEXEC)
-        if fcntl(file, F_FULLFSYNC) != 0 { fsync(file) }
-        close(file)
+        let file = Disk.open(folder, O_RDONLY)
+        if Disk.flush(file, F_FULLFSYNC) != 0 { Disk.flush(file, nil) }
+        Disk.close(file)
     }
 
     static func makeFolder(_ path: String) throws {
-        guard mkdir(path, 0o700) == 0 || errno == EEXIST else { throw Trouble.disk() }
+        if Disk.makeFolder(path) == 0 || errno == EEXIST { return }
+        guard errno == ENOENT, let above = path.lastIndex(of: "/"), above != path.startIndex else { throw Trouble.disk() }
+        try makeFolder(String(path[..<above]))
+        guard Disk.makeFolder(path) == 0 || errno == EEXIST else { throw Trouble.disk() }
     }
 
-    static func list(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() }
-}
-
-private extension Slice where Base == UnsafeRawBufferPointer {
-    var base: UnsafeRawPointer? { UnsafeRawBufferPointer(rebasing: self).baseAddress }
-}
-
-private extension String {
-    init?(validatingUTF8Bytes bytes: [UInt8]) { self.init(validating: bytes, as: UTF8.self) }
+    static func list(_ folder: String) throws -> [String] {
+        if let names = Disk.list(folder) { return names }
+        guard errno == ENOENT else { throw Trouble.disk() }
+        return []
+    }
 }

@@ -1,4 +1,4 @@
-// Put into Tuck by features.py: when it starts itself over, writes down whether its lock is free at that moment.
+// Put into Tuck by run.py: when it starts itself over, writes down whether its lock is free at that moment.
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>

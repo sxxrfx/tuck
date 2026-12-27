@@ -11,7 +11,7 @@ One click or one key, and the text is on the clipboard. The target for each numb
 | Start until ready | 160 ms (116 to 481) | 16 ms | **71 ms** (56 to 93) | 50 to 70 ms for macOS to set up any program with a shortcut |
 | Click on the pocket to panel | 26.6 ms (21 to 56) | 2.7 ms | **14.2 ms** (12 to 22) | 10.7 ms for a window that is drawn and waiting |
 | Key to clipboard | 0.23 ms (0.11 to 0.53) | 0.02 ms | 0.31 ms (0.18 to 1.12) | |
-| Lines of code | 1,219 | 122 | 1,993 | |
+| Lines of code | 1,219 | 122 | 1,877, and 2,373 of tests | |
 
 The middle value, with the lowest and highest in brackets. Old and new were measured in turn on 26 December 2026 at 19:00 with nothing else busy, on the same 14 made-up texts: 6 copies each for waiting, 11 starts, 25 clicks and keys. `.claude/skills/verify-tuck/measure.py` does it again.
 

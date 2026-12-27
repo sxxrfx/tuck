@@ -38,6 +38,7 @@ The numbers are in [BUDGET.md](BUDGET.md), and what was tried on the real app is
 - **It starts itself over to be small again.** Five minutes after closing, `execv` puts a fresh copy into the same process. It waits as long as a text is unfinished. The same happens once, a minute after the start, because macOS loads 3 MB when a window manager greets a new app.
 - **`ReceiveNextEvent` waits for the shortcut.** Private calls would rest at 2.7 MB. After an update of macOS they could stop working without a sign, and then ⌥T is dead.
 - **The panel is drawn into one picture by the processor.** The second time a view draws in macOS's own way, it uses the graphics chip, and that costs 60 MB.
+- **The private mark is put on the clipboard before the text,** so a program that watches the clipboard never sees the text without it.
 - **`RegisterEventHotKey` for the shortcut.** It needs no permission.
 - **The window and the command line share their commands.** They talk over a Unix socket that only you can open. There is no network port.
 - **cua-driver** isn't bundled and Tuck doesn't need it. Every control has a name, so the copy on your Mac can press them.

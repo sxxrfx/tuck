@@ -1,0 +1,141 @@
+import Foundation
+
+/// What came back from the Tuck that runs, if one does.
+enum Reply: Equatable { case closed, silent, said(String) }
+
+enum Commands {
+    static let help = """
+    Tuck keeps twenty texts, one on each key of the left half of the keyboard: 1 to 5, Q to T, A to G, Z to B.
+
+      tuck state                         what is on the keys
+      tuck read Q                        one text
+      tuck copy Q                        put it on the clipboard
+      tuck put Q "a text"                save a text (- reads it from the input)
+      tuck delete Q
+      tuck move Q W                      two texts trade keys
+      tuck undo | redo                   for a day, also after closing
+      tuck import                        bring over the first Tuck's texts that aren't here
+      tuck start-empty                   when the first Tuck's file can't be read
+      tuck settings                      shortcut, pocket, login
+      tuck settings shortcut alt+t       | pocket on | login on
+
+    With the app running:
+      tuck open | close | window | quit
+      tuck press shift+q                 also esc, return, tab, up, cmd+z, …
+      tuck type "some words"             into the text box
+      tuck click "Change Q"              any name that `tuck window` lists
+      tuck drag Q W                      with the pointer
+      tuck right-click Q | point Q | hold shift | hold nothing
+      tuck screenshot FILE.png
+    """
+
+    static func run(_ words: [String]) -> Int32 {
+        let said = said(words)
+        print(said)
+        return said.hasPrefix("{\"ok\":false") ? 1 : 0
+    }
+
+    static func said(_ words: [String]) -> String {
+        do { return try answer(words) } catch {
+            let trouble = error as? Trouble ?? Trouble(code: "error", say: error.localizedDescription)
+            return json(["ok": false, "error": trouble.code, "say": trouble.say])
+        }
+    }
+
+    private static func answer(_ words: [String]) throws -> String {
+        let store = Place.store, more = Array(words.dropFirst())
+        func key(_ index: Int) throws -> Key {
+            guard more.indices.contains(index), let key = Key(name: more[index]) else { throw Trouble(code: "key", say: "Name a key: 1 to 5, Q to T, A to G or Z to B.") }
+            return key
+        }
+        func text(on key: Key) throws -> String {
+            _ = try store.open()
+            guard let text = try store.read(key) else { throw Trouble(code: "empty", say: "\(key.name) is empty.") }
+            return text
+        }
+        switch words[0] {
+        case "help", "-h", "--help": return help
+        case "state": return try state()
+        case "read": return try json(["ok": true, "key": key(0).name, "text": text(on: key(0))])
+        case "copy": try Clipboard.put(text(on: key(0)))
+        case "put":
+            guard more.count == 2 else { throw Trouble(code: "usage", say: "tuck put KEY TEXT") }
+            guard let text = more[1] == "-" ? String(validating: Place.input(), as: UTF8.self) : more[1] else { throw Trouble(code: "unreadable", say: "The input isn’t text that Tuck can read.") }
+            _ = try store.open()
+            try store.put(text, on: key(0), over: store.read(key(0)))
+        case "delete": try store.remove(key(0), seen: text(on: key(0)))
+        case "move": try store.move(key(0), to: key(1), seen: text(on: key(0)), there: store.read(key(1)))
+        case "undo", "redo":
+            guard let change = try store.undo(redo: words[0] == "redo") else { throw Trouble(code: "nothing", say: "There is nothing to \(words[0]).") }
+            return json(["ok": true, "keys": change.keys])
+        case "import":
+            let arrival = try store.bringOver()
+            return json(["ok": true, "brought": arrival.brought, "left": arrival.left])
+        case "start-empty": _ = try store.open(ignoringOld: true)
+        case "settings": try change(more); return try state()
+        case "open", "close", "window", "quit", "press", "type", "click", "right-click", "drag", "point", "hold", "screenshot":
+            let full = words[0] == "screenshot" ? ["screenshot"] + more.map { $0.hasPrefix("/") ? $0 : Place.folder + "/" + $0 } : words
+            switch Door.ask(full) {
+            case .said(let answer): return answer
+            case .closed: throw Trouble(code: "closed", say: "Tuck isn’t running.")
+            case .silent: throw Trouble(code: "silent", say: "Tuck is running but didn’t answer. It may still do this, so look before you ask again.")
+            }
+        default: throw Trouble(code: "usage", say: "Tuck doesn’t know “\(words[0])”. Try: tuck help")
+        }
+        return json(["ok": true])
+    }
+
+    private static func state() throws -> String {
+        let store = Place.store, settings = Settings.now, arrival = Result { try store.open() }
+        var keys: [String: Any] = [:]
+        for key in Key.all {
+            do { if let text = try store.read(key) { keys[key.name] = text } } catch { keys[key.name] = ["unreadable": store.path(key)] }
+        }
+        let shortcut = settings.shortcut ?? .usual
+        var all: [String: Any] = ["ok": true, "keys": keys, "folder": store.home, "running": Door.ask(["window"]) != .closed,
+                                  "settings": ["shortcut": shortcut.name, "types": shortcut.types ?? "", "pocket": settings.pocket, "login": Login.isOn],
+                                  "letters": Dictionary(uniqueKeysWithValues: Key.all.map { ($0.name, Letters.on($0)) })]
+        if case .failure(let trouble as Trouble) = arrival { all["error"] = trouble.code; all["say"] = trouble.say }
+        if let missing = try? store.missing(), !missing.isEmpty { all["missing"] = missing.count }
+        return json(all)
+    }
+
+    private static func change(_ words: [String]) throws {
+        if words.isEmpty { return }
+        let usage = Trouble(code: "usage", say: "tuck settings shortcut alt+t | pocket on|off | login on|off")
+        guard words.count == 2, words[0] == "shortcut" || ["on", "off"].contains(words[1]) else { throw usage }
+        var settings = Settings.now
+        switch words[0] {
+        case "shortcut":
+            guard let new = keys(words[1]).map({ Shortcut(code: $0.code, held: $0.held) }), new.isUsable else { throw Trouble(code: "usage", say: "Name keys with cmd, alt or ctrl, such as alt+t.") }
+            guard new == settings.shortcut || !new.isTaken else { throw Trouble(code: "taken", say: "\(new.name) is used by another app.") }
+            settings.shortcut = new
+        case "pocket": settings.pocket = words[1] == "on"
+        case "login": return try Login.set(words[1] == "on")
+        default: throw usage
+        }
+        try Files.makeFolder(Place.home)
+        try settings.save()
+        _ = Door.ask(["reload"])
+    }
+
+    static func keys(_ text: String) -> (code: Int, held: Int, types: String)? {
+        var parts = text.lowercased().split(separator: "+").map(String.init), held = 0
+        guard let last = parts.popLast() else { return nil }
+        for part in parts {
+            guard let one = ["cmd": Shortcut.command, "shift": Shortcut.shift, "alt": Shortcut.option, "ctrl": Shortcut.control][part] else { return nil }
+            held |= one
+        }
+        let named: [String: (Int, String)] = ["esc": (53, "\u{1b}"), "return": (36, "\r"), "tab": (48, held & Shortcut.shift != 0 ? "\u{19}" : "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "comma": (43, ","),
+                                              "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
+        if let (code, types) = named[last] { return (code, held, types) }
+        if last.first == "f", let number = UInt32(last.dropFirst()), 1...20 ~= number { return (Letters.functions[Int(number) - 1], held, String(UnicodeScalar(0xf703 + number)!)) }
+        return (Key(name: last)?.code ?? (0...50).first { Keyboard.typed($0, held: 0) == last }).map { ($0, held, held & Shortcut.shift != 0 ? last.uppercased() : last) }
+    }
+
+    static func json(_ value: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "{\"ok\":false}" }
+        let text = String(decoding: data, as: UTF8.self)
+        return value["ok"] as? Bool == true ? text : "{\"ok\":false," + text.dropFirst().replacingOccurrences(of: ",\"ok\":false", with: "").replacingOccurrences(of: "\"ok\":false,", with: "")
+    }
+}
