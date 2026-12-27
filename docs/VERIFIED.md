@@ -17,6 +17,7 @@ All texts in the tests are made up. The tests were written anew on 27 December 2
 | Nothing changed | 811 s | 0.03 s |
 | After a small change in the core | 820 s | 20 s |
 | From nothing, with an empty cache | 1,086 s | 151 s |
+| On GitHub, a fresh copy on a clean Mac | not checked | 56 s, once GitHub has a Mac free. One time it had none for 15 minutes |
 
 Before, the Mac was 60 to 21 % idle, and each part was timed once and added up. Now it was at least half idle at the start, and the time spent waiting for other work on this Mac isn’t in it. Of the 151 seconds, 41 build the app, 50 build and run the core's tests, 11 try the app and 49 go through the model of saving.
 
